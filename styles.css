@@ -185,3 +185,7 @@ h3.grp,.spread.grp{font-size:15px;margin:18px 0 8px;color:var(--pri-2)}
 .reader .rs p{text-align:left!important}
 .reader .rs h4{color:#1F3864}
 @media (prefers-color-scheme:dark){.reader .rs h4,.reader .rs h1.cover{color:#1F3864}.reader .rs .tblw th{background:#eef2f6}.reader .rs .tblw th,.reader .rs .tblw td{border-color:#c9d3dc}}
+.reader b.red{color:#c0392b}
+@media (prefers-color-scheme:dark){.reader b.red{color:#ff8a7a}}
+.reader .law-art{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.reader .lawp{text-indent:1.5em}

@@ -6,6 +6,7 @@ const COURSE_NAMES = {
   'stou-40101': 'มสธ. 40101 ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป',
   'stou-41215': 'มสธ. 41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)',
   'stou-41216': 'มสธ. 41216 กฎหมายอาญา',
+  'law-codes': 'ตัวบทกฎหมาย ป.อ. / ป.พ.พ. (ฝึกจำ)',
   english: 'ภาษาอังกฤษพื้นฐาน',
 };
 const courseName = (c) => COURSE_NAMES[c] || c;
@@ -107,6 +108,7 @@ function short(s) {
   if (s.sheet === 'plan') return 'แผนอ่าน';
   if (s.course === 'exam-b') return 'ชีท ' + s.sheet;
   const id = String(s.sheet); const n = (id.match(/(\d+)$/) || [])[1] || '';
+  if (s.course === 'law-codes') return ({ 'code-pa': 'ป.อ. 59–87', 'code-pa2': 'ป.อ. ภาคความผิด', 'code-civ': 'ป.พ.พ. ละเมิด' })[id] || id;
   if (s.course === 'english') return id === 'eng-test' ? 'อังกฤษ วัดระดับ' : 'อังกฤษ บทที่ ' + n;
   const code = s.course.split('-')[1] || s.course;
   return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
