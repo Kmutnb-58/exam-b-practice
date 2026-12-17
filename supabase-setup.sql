@@ -73,6 +73,17 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- accounts that signed up before this script ran: create their profiles,
+-- and if there is still no admin, make the earliest account the admin
+insert into public.profiles (id, email, full_name, phone, created_at)
+select u.id, u.email, u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'phone', u.created_at
+from auth.users u
+on conflict (id) do nothing;
+
+update public.profiles set is_admin = true
+where id = (select id from public.profiles order by created_at limit 1)
+  and not exists (select 1 from public.profiles where is_admin);
+
 -- ---------- row level security ----------
 alter table public.profiles enable row level security;
 alter table public.access   enable row level security;
