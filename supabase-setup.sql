@@ -1,0 +1,129 @@
+-- ฝึกข้อสอบภาค ข. : ตั้งค่าฐานข้อมูล Supabase (รันครั้งเดียวใน SQL Editor)
+-- สร้างตารางสมาชิก สิทธิ์รายชีท เนื้อหา และที่เก็บ PDF แบบล็อกสิทธิ์
+-- รันซ้ำได้ ไม่ลบข้อมูลเดิม
+
+-- ---------- tables ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  email text,
+  full_name text,
+  phone text,
+  is_admin boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.access (
+  user_id uuid not null references public.profiles on delete cascade,
+  sheet text not null,                 -- '1'..'7' หรือ 'plan'
+  expires_at timestamptz not null,
+  granted_at timestamptz not null default now(),
+  primary key (user_id, sheet)
+);
+
+create table if not exists public.sheets (
+  sheet text primary key,
+  title text not null,
+  ord int not null default 0,
+  qcount int not null default 0,
+  sections int not null default 0
+);
+
+create table if not exists public.content (
+  id text primary key,                 -- 'quiz-3', 'read-3'
+  sheet text not null references public.sheets on delete cascade,
+  kind text not null check (kind in ('quiz', 'read')),
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- ---------- helper functions ----------
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select is_admin from public.profiles where id = auth.uid()), false);
+$$;
+
+create or replace function public.has_access(s text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.access
+                 where user_id = auth.uid() and sheet = s and expires_at > now());
+$$;
+
+create or replace function public.has_all_sheets() returns boolean
+language sql stable security definer set search_path = public as $$
+  select (select count(*) from public.access a join public.sheets t on t.sheet = a.sheet
+          where a.user_id = auth.uid() and a.expires_at > now() and t.sheet <> 'plan')
+       = (select count(*) from public.sheets where sheet <> 'plan')
+     and (select count(*) from public.sheets where sheet <> 'plan') > 0;
+$$;
+
+-- new sign-up -> profile row; the very first account becomes admin
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, full_name, phone, is_admin)
+  values (new.id, new.email,
+          new.raw_user_meta_data ->> 'full_name',
+          new.raw_user_meta_data ->> 'phone',
+          not exists (select 1 from public.profiles where is_admin))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------- row level security ----------
+alter table public.profiles enable row level security;
+alter table public.access   enable row level security;
+alter table public.sheets   enable row level security;
+alter table public.content  enable row level security;
+
+drop policy if exists "profiles read own or admin" on public.profiles;
+create policy "profiles read own or admin" on public.profiles
+  for select using (id = auth.uid() or public.is_admin());
+drop policy if exists "profiles admin update" on public.profiles;
+create policy "profiles admin update" on public.profiles
+  for update using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "profiles admin delete" on public.profiles;
+create policy "profiles admin delete" on public.profiles
+  for delete using (public.is_admin());
+
+drop policy if exists "access read own or admin" on public.access;
+create policy "access read own or admin" on public.access
+  for select using (user_id = auth.uid() or public.is_admin());
+drop policy if exists "access admin write" on public.access;
+create policy "access admin write" on public.access
+  for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "sheets readable" on public.sheets;
+create policy "sheets readable" on public.sheets for select using (true);
+drop policy if exists "sheets admin write" on public.sheets;
+create policy "sheets admin write" on public.sheets
+  for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "content by access" on public.content;
+create policy "content by access" on public.content
+  for select using (public.is_admin() or public.has_access(sheet));
+drop policy if exists "content admin write" on public.content;
+create policy "content admin write" on public.content
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- ---------- private PDF bucket ----------
+insert into storage.buckets (id, name, public) values ('pdf', 'pdf', false)
+  on conflict (id) do nothing;
+
+-- files: sheet-1.pdf .. sheet-7.pdf, sheet-plan.pdf, all.pdf (needs every sheet)
+drop policy if exists "pdf read by access" on storage.objects;
+create policy "pdf read by access" on storage.objects for select using (
+  bucket_id = 'pdf' and (
+    public.is_admin()
+    or (name ~ '^sheet-[a-z0-9]+\.pdf$' and public.has_access(substring(name from '^sheet-([a-z0-9]+)\.pdf$')))
+    or (name = 'all.pdf' and public.has_all_sheets())
+  ));
+drop policy if exists "pdf admin insert" on storage.objects;
+create policy "pdf admin insert" on storage.objects for insert with check (bucket_id = 'pdf' and public.is_admin());
+drop policy if exists "pdf admin update" on storage.objects;
+create policy "pdf admin update" on storage.objects for update using (bucket_id = 'pdf' and public.is_admin());
+drop policy if exists "pdf admin delete" on storage.objects;
+create policy "pdf admin delete" on storage.objects for delete using (bucket_id = 'pdf' and public.is_admin());

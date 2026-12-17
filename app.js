@@ -1,21 +1,24 @@
-'use strict';
-/* ฝึกข้อสอบภาค ข. — single-page app, data stays in localStorage */
+"use strict";
+/* ฝึกข้อสอบภาค ข. — สมาชิกและเนื้อหาอยู่ใน Supabase, ความคืบหน้าเก็บในเครื่อง */
 const KEYS = ['ก', 'ข', 'ค', 'ง'];
-const STORE = 'exb.v1';
 const PASS = 0.6;
-let DATA = null, Q = {}, SHEETS = [];
-let S = load();
+let DATA = { questions: [], note: '' }, Q = {}, SHEETS = [];
+let ME = null, PROFILE = null, ACCESS = [];
+let STORE = 'exb.v1';
+let S = defaults();
 let timerId = null;
+const CFG = window.EXB_CONFIG || {};
+const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.history) return Object.assign(defaults(), s);
+    if (s && s.history) return Object.assign(defaults(), s, { read: s.read || {} });
   } catch (e) {}
   return defaults();
 }
 function defaults() {
-  return { history: [], qstat: {}, wrong: {}, settings: { shuffle: true, examN: 100, examMin: 120 }, session: null };
+  return { history: [], qstat: {}, wrong: {}, read: {}, settings: { shuffle: true, examN: 100, examMin: 120 }, session: null };
 }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
 
@@ -25,28 +28,72 @@ const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) {
 const pct = (c, t) => (t ? Math.round((c / t) * 100) : 0);
 const fmtTime = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const fmtDate = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDay = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+const daysLeft = (t) => Math.ceil((new Date(t) - Date.now()) / 86400000);
 
 /* ---------- boot ---------- */
-fetch('questions.json', { cache: 'no-cache' })
-  .then((r) => r.json())
-  .then((d) => {
-    DATA = d;
-    for (const q of d.questions) Q[q.id] = q;
-    const m = new Map();
-    for (const q of d.questions) {
-      if (!m.has(q.sheet)) m.set(q.sheet, { sheet: q.sheet, title: q.sheet_title, ids: [], topics: new Map() });
-      const s = m.get(q.sheet);
-      s.ids.push(q.id);
-      if (q.topic) s.topics.set(q.topic, (s.topics.get(q.topic) || 0) + 1);
-    }
-    SHEETS = [...m.values()].sort((a, b) => a.sheet - b.sheet);
-    // drop stats for questions that no longer exist
+let routed = false;
+async function boot() {
+  if (!sb) { $('#app').innerHTML = '<div class="card empty">ยังไม่ได้ตั้งค่าการเชื่อมต่อหลังบ้าน (config.js)</div>'; return; }
+  const { data } = await sb.auth.getSession();
+  await enter(data.session);
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY') { location.hash = 'newpass'; return; }
+    if (ev === 'SIGNED_IN' && (!ME || ME.id !== session.user.id)) enter(session);
+    if (ev === 'SIGNED_OUT') enter(null);
+  });
+}
+async function enter(session) {
+  ME = session ? session.user : null;
+  if (!ME) { PROFILE = null; ACCESS = []; SHEETS = []; DATA = { questions: [], note: '' }; Q = {}; renderTop(); return startRouting(); }
+  $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อมูลสมาชิก…</p>';
+  STORE = 'exb.v1.' + ME.id; S = load();
+  try {
+    const [p, a, sh, qz] = await Promise.all([
+      sb.from('profiles').select('*').eq('id', ME.id).maybeSingle(),
+      sb.from('access').select('sheet,expires_at').eq('user_id', ME.id),
+      sb.from('sheets').select('*').order('ord'),
+      sb.from('content').select('sheet,data').eq('kind', 'quiz'),
+    ]);
+    for (const r of [p, a, sh, qz]) if (r.error) throw r.error;
+    PROFILE = p.data || { full_name: '', is_admin: false };
+    ACCESS = a.data || [];
+    const now = Date.now();
+    const isAdmin = !!PROFILE.is_admin;
+    const quiz = {};
+    for (const row of qz.data) quiz[row.sheet] = row.data;
+    DATA = { questions: [], note: '' }; Q = {};
+    SHEETS = (sh.data || []).map((x) => {
+      const acc = ACCESS.find((r) => r.sheet === x.sheet);
+      const allowed = isAdmin || (acc && new Date(acc.expires_at) > now);
+      const s = { sheet: x.sheet, title: x.title, qcount: x.qcount, nsec: x.sections, allowed, expires: acc ? acc.expires_at : null, ids: [], topics: new Map() };
+      const qd = quiz[x.sheet];
+      if (allowed && qd) {
+        if (qd.note) DATA.note = qd.note;
+        for (const q of qd.questions) {
+          q.sheet = String(q.sheet);
+          Q[q.id] = q; DATA.questions.push(q); s.ids.push(q.id);
+          if (q.topic) s.topics.set(q.topic, (s.topics.get(q.topic) || 0) + 1);
+        }
+      }
+      return s;
+    });
     for (const id of Object.keys(S.wrong)) if (!Q[id]) delete S.wrong[id];
     if (S.session && S.session.ids.some((id) => !Q[id])) S.session = null;
-    window.addEventListener('hashchange', route);
-    route();
-  })
-  .catch(() => { $('#app').innerHTML = '<div class="card empty">โหลดข้อสอบไม่สำเร็จ ลองรีเฟรชหน้าอีกครั้ง</div>'; });
+  } catch (e) {
+    $('#app').innerHTML = `<div class="card empty">โหลดข้อมูลไม่สำเร็จ<br><span class="small">${esc(e.message || e)}</span><br><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`;
+    return;
+  }
+  renderTop();
+  startRouting();
+}
+function startRouting() {
+  if (!routed) { window.addEventListener('hashchange', route); routed = true; }
+  route();
+}
+const quizSheets = () => SHEETS.filter((s) => s.ids.length);
+const isAdmin = () => !!(PROFILE && PROFILE.is_admin);
+boot();
 
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-go]');
@@ -60,9 +107,12 @@ function route() {
   closeModal();
   $('#topright').innerHTML = '';
   const h = location.hash.slice(1) || 'home';
-  const [name, arg] = h.split('/');
-  const views = { home, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView };
-  (views[name] || home)(arg);
+  const [name, arg, arg2] = h.split('/');
+  if (name === 'newpass') return newPassView();
+  if (!ME) return authView(name === 'register' ? 'register' : 'login');
+  if (name === 'admin' && !isAdmin()) return go('home');
+  const views = { home, read: readView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
+  (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
 }
 
@@ -74,24 +124,30 @@ function home() {
   const seen = Object.keys(S.qstat).length;
   const nWrong = Object.keys(S.wrong).length;
   const sess = S.session && !S.session.done ? S.session : null;
+  const allowed = SHEETS.filter((x) => x.allowed);
+  if (!allowed.length && !isAdmin()) return pendingView();
   $('#app').innerHTML = `
     <section class="card hero">
       <h1>ฝึกข้อสอบภาค ข.</h1>
-      <div class="small">นักทรัพยากรบุคคลปฏิบัติการ กรมสรรพสามิต · ข้อสอบแนว ${DATA.questions.length} ข้อ จาก ${SHEETS.length} ชีท</div>
+      <div class="small">สวัสดี ${esc(PROFILE.full_name || ME.email)} · ข้อสอบแนวที่เปิดได้ ${DATA.questions.length} ข้อ จาก ${quizSheets().length} ชีท</div>
       <div class="stats">
-        <div class="stat"><b>${seen}/${DATA.questions.length}</b><span>ข้อที่เคยทำ</span></div>
+        <div class="stat"><b>${Math.min(seen, DATA.questions.length)}/${DATA.questions.length}</b><span>ข้อที่เคยทำ</span></div>
         <div class="stat"><b>${best === null ? '–' : best + '%'}</b><span>สอบเสมือนสูงสุด</span></div>
         <div class="stat"><b>${nWrong}</b><span>ข้อที่ต้องทวน</span></div>
       </div>
     </section>
     ${sess ? `<div class="card spread"><div><b>ทำค้างไว้:</b> ${esc(sess.title)}<div class="small muted">ตอบแล้ว ${Object.keys(sess.answers).length}/${sess.ids.length} ข้อ</div></div>
       <div class="row"><button class="btn ghost" id="discard">ทิ้ง</button><button class="btn pri" data-go="quiz">ทำต่อ</button></div></div>` : ''}
+    ${isAdmin() && !SHEETS.length ? `<div class="card"><b>ยังไม่มีเนื้อหาในระบบ</b><p class="small muted">ไปที่ จัดการสมาชิก › เนื้อหาและ PDF เพื่อนำเข้าไฟล์ content-pack.json</p><button class="btn pri" data-go="admin/content">นำเข้าเนื้อหา</button></div>` : ''}
     <div class="modes">
+      <button class="mode" data-go="read"><span class="ic">📖</span><span><b>อ่านเนื้อหา</b><span>ชีทสรุปแบ่งตามหัวข้อ · เปิดได้ ${allowed.length}/${SHEETS.length} ชุด ${readCount() ? '· อ่านแล้ว ' + readCount() + ' หัวข้อ' : ''}</span></span></button>
       <button class="mode" data-go="exam"><span class="ic">⏱️</span><span><b>สอบเสมือนจริง</b><span>สุ่ม ${S.settings.examN} ข้อ เฉลี่ยทุกชีท จับเวลา ดูเฉลยตอนส่ง</span></span></button>
       <button class="mode" data-go="topics"><span class="ic">📚</span><span><b>ฝึกตามหัวข้อ</b><span>เลือกชีทหรือเรื่องย่อย เฉลยทันทีทีละข้อ</span></span></button>
       <button class="mode" data-go="wrong"><span class="ic">🔁</span><span><b>ทวนข้อที่ผิด</b><span>${nWrong ? nWrong + ' ข้อรอทวน' : 'ยังไม่มีข้อผิด'} · ตอบถูกแล้วออกจากรายการ</span></span></button>
       <button class="mode" data-go="history"><span class="ic">📈</span><span><b>ประวัติคะแนน</b><span>${H.length} ครั้ง · ความแม่นแยกตามชีท</span></span></button>
     </div>
+    ${isAdmin() ? `<button class="mode" data-go="admin" style="margin-top:10px"><span class="ic">🛡️</span><span><b>จัดการสมาชิก (แอดมิน)</b><span>อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา</span></span></button>` : ''}
+    ${accessSummary()}
     <p class="notice">${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')}<br>คะแนนและข้อที่ผิดเก็บไว้ในเครื่องนี้เท่านั้น</p>`;
   const d = $('#discard');
   if (d) d.onclick = () => { if (confirm('ทิ้งชุดที่ทำค้างไว้?')) { S.session = null; save(); home(); } };
@@ -105,16 +161,17 @@ function accFor(ids) {
 }
 function topics() {
   $('#app').innerHTML = `<h1>ฝึกตามหัวข้อ</h1><p class="muted small">แตะชีทเพื่อเลือกเรื่องย่อยและจำนวนข้อ</p>
-    <button class="topic" data-sheet="all"><span><b>ทุกชีทรวมกัน</b><div class="meta">${DATA.questions.length} ข้อ</div></span><span>›</span></button>
-    ${SHEETS.map((s) => {
+    ${quizSheets().length > 1 ? `<button class="topic" data-sheet="all"><span><b>ทุกชีทที่เปิดได้รวมกัน</b><div class="meta">${DATA.questions.length} ข้อ</div></span><span>›</span></button>` : ''}
+    ${SHEETS.filter((s) => s.qcount).map((s) => {
+      if (!s.ids.length) return lockedRow(s);
       const a = accFor(s.ids), done = s.ids.filter((id) => S.qstat[id]).length;
       return `<button class="topic" data-sheet="${s.sheet}"><span style="flex:1"><b>ชีท ${s.sheet} · ${esc(s.title)}</b>
         <div class="meta">${s.ids.length} ข้อ · ทำแล้ว ${done} · ${a.t ? 'ถูก ' + pct(a.c, a.t) + '%' : 'ยังไม่เคยทำ'}</div>
         <div class="bar"><i style="width:${pct(done, s.ids.length)}%"></i></div></span><span>›</span></button>`;
     }).join('')}`;
-  document.querySelectorAll('[data-sheet]').forEach((b) => (b.onclick = () => topicModal(b.dataset.sheet)));
+  document.querySelectorAll('button[data-sheet]').forEach((b) => (b.onclick = () => topicModal(b.dataset.sheet)));
 }
-function topicModal(sheet) {
+function topicModal(sheet, preset) {
   const s = sheet === 'all' ? null : SHEETS.find((x) => String(x.sheet) === sheet);
   const pool = s ? s.ids : DATA.questions.map((q) => q.id);
   const subs = s ? [...s.topics.entries()] : [];
@@ -127,6 +184,7 @@ function topicModal(sheet) {
     <label class="opt"><input type="checkbox" id="rnd" checked> สุ่มลำดับข้อ</label>
     <label class="opt"><input type="checkbox" id="shuf" ${S.settings.shuffle ? 'checked' : ''}> สลับลำดับตัวเลือก ก ข ค ง</label>
     <div class="row end" style="margin-top:8px"><button class="btn ghost" id="mx">ยกเลิก</button><button class="btn pri" id="mgo">เริ่มทำ</button></div>`);
+  if (preset && $('#sub')) $('#sub').value = preset;
   $('#mx').onclick = closeModal;
   $('#mgo').onclick = () => {
     const sub = $('#sub') ? $('#sub').value : '';
@@ -141,6 +199,75 @@ function topicModal(sheet) {
   };
 }
 
+/* ---------- reading ---------- */
+const readCache = {};
+function readCount() { return Object.keys(S.read || {}).length; }
+function loadSheet(id) {
+  if (readCache[id]) return Promise.resolve(readCache[id]);
+  return sb.from('content').select('data').eq('id', 'read-' + id).maybeSingle().then(({ data, error }) => {
+    if (error || !data) throw error || new Error('ไม่มีสิทธิ์หรือยังไม่ได้นำเข้าเนื้อหา');
+    return (readCache[id] = data.data);
+  });
+}
+const stripTitle = (t) => t.replace(/\s*[🔴🟠🟢].*$/u, '').trim();
+function badges(t) {
+  return [...t.matchAll(/[🔴🟠🟢]/gu)].map((m) => m[0]).join('') ;
+}
+function readSheets() { return SHEETS.filter((s) => s.nsec || s.sheet === 'plan'); }
+function readView(id, sec) {
+  if (!id) return readHome();
+  const sh = readSheets().find((x) => String(x.sheet) === id);
+  if (!sh || !sh.allowed) return go('read');
+  $('#app').innerHTML = '<p class="loading">กำลังโหลดเนื้อหา…</p>';
+  loadSheet(id).then((d) => (sec === undefined ? readToc(sh, d) : readSection(sh, d, +sec)))
+    .catch(() => { $('#app').innerHTML = '<div class="card empty">โหลดเนื้อหาไม่สำเร็จ ลองใหม่อีกครั้ง</div>'; });
+}
+function readHome() {
+  $('#app').innerHTML = `<h1>อ่านเนื้อหา</h1><p class="muted small">ชีทสรุปจัดทำ 17 ธ.ค. 2569 · 🔴 ต้องจำแม่น · 🟠 ควรรู้ · 🟢 อ่านผ่าน</p>
+    ${readSheets().map((s) => {
+      if (!s.allowed) return lockedRow(s);
+      const done = Object.keys(S.read).filter((k) => k.startsWith(s.sheet + ':')).length;
+      return `<button class="topic" data-go="read/${s.sheet}"><span style="flex:1"><b>${s.sheet === 'plan' ? '🗓 ' : 'ชีท ' + s.sheet + ' · '}${esc(s.title)}</b>
+        <div class="meta">${done ? 'อ่านแล้ว ' + done + ' หัวข้อ' : 'ยังไม่ได้อ่าน'}${s.ids.length ? ' · ข้อสอบ ' + s.ids.length + ' ข้อ' : ''}</div></span><span>›</span></button>`;
+    }).join('')}
+    ${SHEETS.filter((x) => x.sheet !== 'plan').every((x) => x.allowed) ? `<button class="btn block" data-pdf="all.pdf">⬇︎ ดาวน์โหลด PDF ชีทรวมเล่ม</button>` : ''}`;
+  bindPdf();
+}
+function readToc(sh, d) {
+  const n = d.sections.length;
+  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a></div>
+    <article class="reader">${d.intro}</article>
+    ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">✍️ ฝึกข้อสอบชีทนี้ (${sh.ids.length} ข้อ)</button>
+      <button class="btn" data-pdf="sheet-${sh.sheet}.pdf">PDF</button></div>` :
+      `<div class="row" style="margin:12px 0"><button class="btn block" data-pdf="sheet-${sh.sheet}.pdf">⬇︎ PDF</button></div>`}
+    <h2>สารบัญ</h2>
+    ${d.sections.map((s, i) => `<button class="topic toc" data-go="read/${sh.sheet}/${i}"><span style="flex:1">
+      <span class="tnum">${esc(s.num || i + 1)}</span> ${esc(stripTitle(s.title))} <span class="small">${badges(s.title)}</span>
+      ${S.read[sh.sheet + ':' + i] ? '<span class="pill ok">อ่านแล้ว</span>' : ''}</span><span>›</span></button>`).join('')}
+    <p class="small muted">${n} หัวข้อ · ข้อสอบแนวท้ายชีทอยู่ในโหมดฝึกข้อสอบ</p>`;
+  if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet));
+  bindPdf();
+}
+function readSection(sh, d, i) {
+  const s = d.sections[i];
+  if (!s) return go('read/' + sh.sheet);
+  S.read[sh.sheet + ':' + i] = Date.now(); save();
+  const base = stripTitle(s.title);
+  const match = [...(sh.topics ? sh.topics.keys() : [])].find((t) => t === base || base.startsWith(t) || t.startsWith(base));
+  const last = i === d.sections.length - 1;
+  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${sh.sheet}">${sh.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + sh.sheet}</a></div>
+    <article class="reader"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
+    ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">✍️ ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
+    <nav class="navbar"><div class="in">
+      <button class="btn" ${i === 0 ? 'disabled' : `data-go="read/${sh.sheet}/${i - 1}"`}>‹ ก่อนหน้า</button>
+      <button class="btn ghost" data-go="read/${sh.sheet}" style="flex:.6">สารบัญ</button>
+      ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชีทนี้</button>` : `<button class="btn pri" data-go="read">จบ ✓</button>`)
+        : `<button class="btn pri" data-go="read/${sh.sheet}/${i + 1}">ถัดไป ›</button>`}
+    </div></nav>`;
+  if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet), match);
+  if ($('#prac2')) $('#prac2').onclick = () => topicModal(String(sh.sheet));
+}
+
 /* ---------- wrong bank ---------- */
 function wrongView() {
   const ids = Object.keys(S.wrong).filter((id) => Q[id]);
@@ -148,7 +275,7 @@ function wrongView() {
     $('#app').innerHTML = `<h1>ทวนข้อที่ผิด</h1><div class="card empty">ยังไม่มีข้อที่ทำผิด 🎉<br>ข้อที่ตอบผิดจากทุกโหมดจะมารวมที่นี่</div><button class="btn block" data-go="home">กลับหน้าแรก</button>`;
     return;
   }
-  const bySheet = SHEETS.map((s) => ({ s, n: s.ids.filter((id) => S.wrong[id]).length })).filter((x) => x.n);
+  const bySheet = quizSheets().map((s) => ({ s, n: s.ids.filter((id) => S.wrong[id]).length })).filter((x) => x.n);
   $('#app').innerHTML = `<h1>ทวนข้อที่ผิด</h1><p class="muted small">มี ${ids.length} ข้อ ตอบถูกในหน้านี้แล้วข้อนั้นจะออกจากรายการ</p>
     <button class="topic" data-w="all"><span><b>ทวนทั้งหมด</b><div class="meta">${ids.length} ข้อ สุ่มลำดับ</div></span><span>›</span></button>
     ${bySheet.map(({ s, n }) => `<button class="topic" data-w="${s.sheet}"><span><b>ชีท ${s.sheet} · ${esc(s.title)}</b><div class="meta">${n} ข้อ</div></span><span>›</span></button>`).join('')}`;
@@ -181,7 +308,7 @@ function examSetup() {
 }
 function stratified(n) {
   const total = DATA.questions.length;
-  const parts = SHEETS.map((s) => { const exact = (n * s.ids.length) / total; return { s, k: Math.floor(exact), r: exact % 1 }; });
+  const parts = quizSheets().map((s) => { const exact = (n * s.ids.length) / total; return { s, k: Math.floor(exact), r: exact % 1 }; });
   let left = n - parts.reduce((a, p) => a + p.k, 0);
   parts.slice().sort((a, b) => b.r - a.r).forEach((p) => { if (left > 0 && p.k < p.s.ids.length) { p.k++; left--; } });
   // grouped by sheet, like a printed exam; shuffled inside each sheet
@@ -380,7 +507,7 @@ function history() {
   $('#app').innerHTML = `<h1>ประวัติคะแนน</h1>
     <div class="card"><b>ความแม่นสะสมแยกตามชีท</b>
       <table><tr><th>ชีท</th><th class="num">ทำแล้ว</th><th class="num">ถูก</th></tr>
-      ${SHEETS.map((s) => { const a = accFor(s.ids); const done = s.ids.filter((id) => S.qstat[id]).length;
+      ${quizSheets().map((s) => { const a = accFor(s.ids); const done = s.ids.filter((id) => S.qstat[id]).length;
         return `<tr><td>${s.sheet}. ${esc(s.title)}</td><td class="num">${done}/${s.ids.length}</td><td class="num ${a.t ? (pct(a.c, a.t) >= 60 ? 'pass' : 'fail') : ''}">${a.t ? pct(a.c, a.t) + '%' : '–'}</td></tr>`; }).join('')}
       </table></div>
     <div class="card"><b>ครั้งที่ทำ</b>
@@ -401,6 +528,244 @@ function history() {
     f.text().then((t) => { const d = JSON.parse(t); if (!d.history) throw 0; S = Object.assign(defaults(), d); save(); history(); })
       .catch(() => alert('ไฟล์ไม่ถูกต้อง'));
   };
+}
+
+/* ---------- membership ---------- */
+function renderTop() {
+  const u = $('#usr'); if (!u) return;
+  if (!ME) { u.innerHTML = ''; return; }
+  const n = (PROFILE && PROFILE.full_name) || ME.email || '?';
+  u.innerHTML = `<button class="avatar" data-go="account" aria-label="บัญชีของฉัน">${esc(n.trim().charAt(0).toUpperCase())}</button>`;
+}
+function accessText(s) {
+  if (isAdmin()) return 'แอดมิน เปิดได้ทุกชุด';
+  if (!s.expires) return 'ยังไม่ได้รับสิทธิ์';
+  const d = daysLeft(s.expires);
+  return d > 0 ? `ใช้ได้ถึง ${fmtDay(s.expires)} (เหลือ ${d} วัน)` : `หมดอายุเมื่อ ${fmtDay(s.expires)}`;
+}
+function lockedRow(s) {
+  return `<div class="topic locked"><span style="flex:1"><b>🔒 ${s.sheet === 'plan' ? '' : 'ชีท ' + esc(s.sheet) + ' · '}${esc(s.title)}</b>
+    <div class="meta">${esc(accessText(s))} · ติดต่อแอดมินเพื่อขอเปิด</div></span></div>`;
+}
+function accessSummary() {
+  if (isAdmin()) return '';
+  const act = SHEETS.filter((s) => s.allowed && s.expires);
+  if (!act.length) return '';
+  const soon = act.reduce((a, b) => (new Date(a.expires) < new Date(b.expires) ? a : b));
+  return `<p class="notice">สิทธิ์ใช้งานใกล้หมดที่สุด: ${soon.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(soon.sheet)} ${esc(accessText(soon))} · <a href="#account">ดูทั้งหมด</a></p>`;
+}
+function pendingView() {
+  const expired = SHEETS.some((s) => s.expires);
+  $('#app').innerHTML = `<section class="card hero"><h1>${expired ? 'สิทธิ์ใช้งานหมดอายุ' : 'รอแอดมินอนุมัติ'}</h1>
+      <div class="small">สวัสดี ${esc(PROFILE.full_name || ME.email)} ${expired ? 'สิทธิ์ของคุณหมดอายุแล้ว ติดต่อแอดมินเพื่อต่ออายุ' : 'สมัครสมาชิกเรียบร้อย เมื่อแอดมินอนุมัติแล้ว เนื้อหาและข้อสอบจะเปิดให้ทันที'}</div></section>
+    <div class="card"><b>เนื้อหาในระบบ</b>
+      ${SHEETS.map((s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${s.sheet === 'plan' ? '🗓' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted">${s.qcount ? s.qcount + ' ข้อ' : ''}</span></div>`).join('') || '<p class="muted small">ยังไม่มีเนื้อหา</p>'}
+    </div>
+    <button class="btn block" onclick="location.reload()">ตรวจสถานะอีกครั้ง</button>`;
+}
+function bindPdf() {
+  document.querySelectorAll('[data-pdf]').forEach((b) => (b.onclick = async () => {
+    const w = window.open('', '_blank');
+    if (w) w.document.write('<p style="font-family:sans-serif;padding:20px">กำลังเปิด PDF…</p>');
+    const { data, error } = await sb.storage.from('pdf').createSignedUrl(b.dataset.pdf, 600);
+    if (error || !data) { if (w) w.close(); alert('เปิด PDF ไม่ได้ (ไม่มีสิทธิ์ หรือแอดมินยังไม่ได้อัปโหลดไฟล์)'); return; }
+    if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+  }));
+}
+
+/* ---------- auth screens ---------- */
+function authView(mode) {
+  $('#app').innerHTML = `
+    <section class="card hero"><h1>ฝึกภาค ข. นักทรัพยากรบุคคล</h1>
+      <div class="small">อ่านชีทสรุป ฝึกข้อสอบแนวพร้อมเฉลย สอบเสมือนจริงจับเวลา สำหรับสมาชิกที่ได้รับอนุมัติ</div></section>
+    <div class="card">
+      <div class="row tabs"><button class="btn ${mode === 'login' ? 'pri' : 'ghost'}" data-go="login" style="flex:1">เข้าสู่ระบบ</button><button class="btn ${mode === 'register' ? 'pri' : 'ghost'}" data-go="register" style="flex:1">สมัครสมาชิก</button></div>
+      <form id="f" autocomplete="on">
+        ${mode === 'register' ? `<label class="fld">ชื่อ-นามสกุล<input name="full_name" required autocomplete="name"></label>
+          <label class="fld">เบอร์โทร<input name="phone" type="tel" required autocomplete="tel" inputmode="tel"></label>` : ''}
+        <label class="fld">อีเมล<input name="email" type="email" required autocomplete="email"></label>
+        <label class="fld">รหัสผ่าน<input name="password" type="password" required minlength="6" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}"></label>
+        <p id="msg" class="small"></p>
+        <button class="btn acc block" type="submit">${mode === 'register' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</button>
+      </form>
+      ${mode === 'login' ? '<p class="small" style="text-align:center"><a href="#" id="forgot">ลืมรหัสผ่าน</a></p>' : '<p class="small muted">สมัครแล้วรอแอดมินอนุมัติก่อนจึงจะเปิดเนื้อหาได้</p>'}
+    </div>`;
+  const msg = (t, bad) => { $('#msg').textContent = t; $('#msg').className = 'small ' + (bad ? 'fail' : 'pass'); };
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      if (mode === 'register') {
+        const { data, error } = await sb.auth.signUp({ email: f.email.trim(), password: f.password,
+          options: { data: { full_name: f.full_name.trim(), phone: f.phone.trim() }, emailRedirectTo: location.origin + location.pathname } });
+        if (error) throw error;
+        if (!data.session) msg('สมัครเรียบร้อย กรุณากดลิงก์ยืนยันในอีเมล แล้วกลับมาเข้าสู่ระบบ');
+        else location.hash = 'home';
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
+        if (error) throw error;
+        location.hash = 'home';
+      }
+    } catch (err) { msg(thaiErr(err), true); }
+    btn.disabled = false;
+  };
+  const fg = $('#forgot');
+  if (fg) fg.onclick = async (e) => {
+    e.preventDefault();
+    const email = $('#f').email.value.trim();
+    if (!email) return msg('กรอกอีเมลก่อน แล้วกดลืมรหัสผ่านอีกครั้ง', true);
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    msg(error ? thaiErr(error) : 'ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว', !!error);
+  };
+}
+function thaiErr(e) {
+  const m = (e && e.message) || String(e);
+  if (/Invalid login/i.test(m)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+  if (/already registered/i.test(m)) return 'อีเมลนี้สมัครไว้แล้ว ลองเข้าสู่ระบบ';
+  if (/Email not confirmed/i.test(m)) return 'ยังไม่ได้ยืนยันอีเมล กรุณากดลิงก์ในอีเมลก่อน';
+  if (/Password should be/i.test(m)) return 'รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร';
+  if (/rate limit/i.test(m)) return 'ส่งคำขอถี่เกินไป รอสักครู่แล้วลองใหม่';
+  return m;
+}
+function newPassView() {
+  $('#app').innerHTML = `<h1>ตั้งรหัสผ่านใหม่</h1><div class="card"><form id="f">
+    <label class="fld">รหัสผ่านใหม่<input name="p" type="password" minlength="6" required autocomplete="new-password"></label>
+    <p id="msg" class="small"></p><button class="btn acc block">บันทึก</button></form></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: e.target.p.value });
+    $('#msg').textContent = error ? thaiErr(error) : 'เปลี่ยนรหัสผ่านแล้ว';
+    if (!error) setTimeout(() => (location.hash = 'home'), 800);
+  };
+}
+function accountView() {
+  $('#app').innerHTML = `<h1>บัญชีของฉัน</h1>
+    <div class="card"><b>${esc(PROFILE.full_name || '')}</b><div class="small muted">${esc(ME.email)}${PROFILE.phone ? ' · ' + esc(PROFILE.phone) : ''}</div>
+      ${isAdmin() ? '<span class="pill ok" style="margin:6px 0 0">แอดมิน</span>' : ''}</div>
+    <div class="card"><b>สิทธิ์การใช้งาน</b>
+      ${SHEETS.map((s) => `<div class="spread small" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${s.allowed ? '✅' : '🔒'} ${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted" style="text-align:right">${esc(accessText(s))}</span></div>`).join('')}
+    </div>
+    <button class="btn block" id="out">ออกจากระบบ</button>`;
+  $('#out').onclick = async () => { await sb.auth.signOut(); location.hash = 'login'; };
+}
+
+/* ---------- admin ---------- */
+const ADMIN_TABS = (cur) => `<div class="row" style="margin-bottom:12px"><button class="btn ${cur === 'users' ? 'pri' : 'ghost'}" data-go="admin">สมาชิก</button><button class="btn ${cur === 'content' ? 'pri' : 'ghost'}" data-go="admin/content">เนื้อหาและ PDF</button></div>`;
+async function adminView(tab) {
+  if (tab === 'content') return adminContent();
+  $('#app').innerHTML = `<h1>จัดการสมาชิก</h1>${ADMIN_TABS('users')}<p class="loading">กำลังโหลด…</p>`;
+  const [p, a] = await Promise.all([sb.from('profiles').select('*').order('created_at', { ascending: false }), sb.from('access').select('*')]);
+  if (p.error || a.error) { $('#app').innerHTML += `<div class="card empty">${esc((p.error || a.error).message)}</div>`; return; }
+  const now = Date.now();
+  const users = p.data.map((u) => {
+    const acc = a.data.filter((r) => r.user_id === u.id);
+    const active = acc.filter((r) => new Date(r.expires_at) > now);
+    const st = u.is_admin ? 'admin' : active.length ? 'active' : acc.length ? 'expired' : 'pending';
+    return { u, acc, active, st };
+  });
+  const order = { pending: 0, expired: 1, active: 2, admin: 3 };
+  users.sort((x, y) => order[x.st] - order[y.st]);
+  const label = { pending: ['รออนุมัติ', 'warn'], expired: ['หมดอายุ', 'fail'], active: ['ใช้งานอยู่', 'pass'], admin: ['แอดมิน', 'muted'] };
+  const cnt = (k) => users.filter((x) => x.st === k).length;
+  $('#app').innerHTML = `<h1>จัดการสมาชิก</h1>${ADMIN_TABS('users')}
+    <p class="small muted">ทั้งหมด ${users.length} คน · รออนุมัติ ${cnt('pending')} · ใช้งานอยู่ ${cnt('active')} · หมดอายุ ${cnt('expired')}</p>
+    <input id="q" class="search" placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร">
+    <div id="ul">${users.map((x, i) => {
+      const until = x.active.length ? x.active.reduce((m, r) => (r.expires_at > m ? r.expires_at : m), x.active[0].expires_at) : null;
+      return `<button class="topic urow" data-i="${i}" data-s="${esc(((x.u.full_name || '') + ' ' + (x.u.email || '') + ' ' + (x.u.phone || '')).toLowerCase())}"><span style="flex:1">
+        <b>${esc(x.u.full_name || '(ไม่ระบุชื่อ)')}</b> <span class="pill st-${x.st}">${label[x.st][0]}</span>
+        <div class="meta">${esc(x.u.email || '')}${x.u.phone ? ' · ' + esc(x.u.phone) : ''}</div>
+        <div class="meta">สมัคร ${fmtDay(x.u.created_at)}${x.active.length ? ` · เปิด ${x.active.length} ชุด ถึง ${fmtDay(until)}` : ''}</div></span><span>›</span></button>`;
+    }).join('') || '<div class="card empty">ยังไม่มีสมาชิก</div>'}</div>`;
+  $('#q').oninput = (e) => { const t = e.target.value.trim().toLowerCase(); document.querySelectorAll('.urow').forEach((b) => (b.style.display = !t || b.dataset.s.includes(t) ? '' : 'none')); };
+  document.querySelectorAll('.urow').forEach((b) => (b.onclick = () => grantModal(users[+b.dataset.i])));
+}
+function grantModal(x) {
+  const now = Date.now();
+  const has = (sh) => x.acc.find((r) => r.sheet === sh);
+  openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)}</h2>
+    <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
+    ${x.u.is_admin ? '<p class="small">บัญชีนี้เป็นแอดมิน เปิดได้ทุกชุดอยู่แล้ว</p>' : ''}
+    <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกทั้งหมด</button></div>
+    ${SHEETS.map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
+      return `<label class="opt"><input type="checkbox" class="gs" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}
+        <div class="small muted">${r ? (on ? 'ถึง ' : 'หมดเมื่อ ') + fmtDay(r.expires_at) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')}
+    <b>ใช้ได้กี่วัน (นับจากวันนี้)</b>
+    <div class="row" style="margin:6px 0">${[7, 30, 60, 90, 180, 365].map((d) => `<button class="btn ghost dd" data-d="${d}" style="min-height:36px;padding:4px 12px">${d}</button>`).join('')}</div>
+    <input id="days" type="number" min="1" max="3650" value="30" class="search" inputmode="numeric">
+    <p class="small muted" id="till"></p>
+    <p id="gmsg" class="small"></p>
+    <div class="row end"><button class="btn ghost" id="mx">ปิด</button><button class="btn pri" id="save">บันทึกสิทธิ์</button></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <div class="row"><button class="btn ghost" id="revoke" style="color:var(--bad)">ปิดสิทธิ์ทั้งหมด</button>
+      ${x.u.id !== ME.id ? `<button class="btn ghost" id="mkadmin">${x.u.is_admin ? 'ถอนสิทธิ์แอดมิน' : 'ตั้งเป็นแอดมิน'}</button>` : ''}</div>`);
+  const upd = () => { const d = +$('#days').value || 0; $('#till').textContent = d > 0 ? 'หมดอายุวันที่ ' + fmtDay(Date.now() + d * 86400000) : ''; };
+  upd(); $('#days').oninput = upd;
+  document.querySelectorAll('.dd').forEach((b) => (b.onclick = () => { $('#days').value = b.dataset.d; upd(); }));
+  $('#all').onclick = () => document.querySelectorAll('.gs').forEach((c) => (c.checked = true));
+  $('#mx').onclick = closeModal;
+  const done = (err) => { if (err) { $('#gmsg').textContent = err.message; $('#gmsg').className = 'small fail'; return; } closeModal(); adminView(); };
+  $('#save').onclick = async () => {
+    const days = +$('#days').value;
+    if (!(days > 0)) { $('#gmsg').textContent = 'ใส่จำนวนวันก่อน'; return; }
+    const exp = new Date(Date.now() + days * 86400000).toISOString();
+    const on = [...document.querySelectorAll('.gs')].filter((c) => c.checked).map((c) => c.value);
+    const off = SHEETS.map((s) => s.sheet).filter((s) => !on.includes(s) && has(s));
+    $('#save').disabled = true;
+    if (on.length) { const { error } = await sb.from('access').upsert(on.map((sheet) => ({ user_id: x.u.id, sheet, expires_at: exp, granted_at: new Date().toISOString() }))); if (error) return done(error); }
+    if (off.length) { const { error } = await sb.from('access').delete().eq('user_id', x.u.id).in('sheet', off); if (error) return done(error); }
+    done();
+  };
+  $('#revoke').onclick = async () => { if (!confirm('ปิดสิทธิ์ทุกชุดของสมาชิกคนนี้?')) return; const { error } = await sb.from('access').delete().eq('user_id', x.u.id); done(error); };
+  if ($('#mkadmin')) $('#mkadmin').onclick = async () => {
+    if (!confirm(x.u.is_admin ? 'ถอนสิทธิ์แอดมินของคนนี้?' : 'ให้คนนี้เป็นแอดมิน (จัดการสมาชิกและเนื้อหาได้ทั้งหมด)?')) return;
+    const { error } = await sb.from('profiles').update({ is_admin: !x.u.is_admin }).eq('id', x.u.id); done(error);
+  };
+}
+async function adminContent() {
+  $('#app').innerHTML = `<h1>เนื้อหาและ PDF</h1>${ADMIN_TABS('content')}
+    <div class="card"><b>ชุดเนื้อหาในระบบ</b>
+      ${SHEETS.map((s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted">${s.qcount} ข้อ · ${s.nsec} หัวข้อ</span></div>`).join('') || '<p class="small muted">ยังไม่มี นำเข้าไฟล์เนื้อหาด้านล่าง</p>'}
+    </div>
+    <div class="card"><b>1. นำเข้าเนื้อหาและข้อสอบ</b>
+      <p class="small muted">เลือกไฟล์ <code>content-pack.json</code> ระบบจะเพิ่มหรือแทนที่ชีทเดิมที่ชื่อตรงกัน</p>
+      <input type="file" id="pack" accept=".json,application/json"><p id="pmsg" class="small"></p></div>
+    <div class="card"><b>2. อัปโหลด PDF</b>
+      <p class="small muted">เลือกได้หลายไฟล์พร้อมกัน ชื่อไฟล์ต้องเป็น <code>sheet-1.pdf</code> … <code>sheet-7.pdf</code>, <code>sheet-plan.pdf</code> และ <code>all.pdf</code> (รวมเล่ม เปิดได้เฉพาะคนที่ได้สิทธิ์ครบทุกชีท)</p>
+      <input type="file" id="pdfs" accept="application/pdf" multiple><p id="fmsg" class="small"></p>
+      <div id="flist" class="small muted"></div></div>`;
+  listPdfs();
+  $('#pack').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const m = $('#pmsg'); m.textContent = 'กำลังนำเข้า…'; m.className = 'small';
+    try {
+      const pack = JSON.parse(await f.text());
+      if (!pack.sheets || !pack.content) throw new Error('ไฟล์ไม่ใช่ชุดเนื้อหาของแอปนี้');
+      let r = await sb.from('sheets').upsert(pack.sheets); if (r.error) throw r.error;
+      for (const c of pack.content) {
+        m.textContent = 'กำลังนำเข้า ' + c.id + '…';
+        r = await sb.from('content').upsert({ ...c, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+      }
+      m.textContent = `นำเข้าแล้ว ${pack.sheets.length} ชุด ${pack.content.length} ส่วน กำลังโหลดใหม่…`; m.className = 'small pass';
+      setTimeout(() => location.reload(), 900);
+    } catch (err) { m.textContent = 'ผิดพลาด: ' + (err.message || err); m.className = 'small fail'; }
+  };
+  $('#pdfs').onchange = async (e) => {
+    const m = $('#fmsg'); const files = [...e.target.files];
+    for (const f of files) {
+      if (!/^(sheet-[a-z0-9]+|all)\.pdf$/.test(f.name)) { m.innerHTML += `<div class="fail">ข้าม ${esc(f.name)} (ชื่อไฟล์ไม่ตรงรูปแบบ)</div>`; continue; }
+      m.innerHTML += `<div>กำลังอัปโหลด ${esc(f.name)}…</div>`;
+      const { error } = await sb.storage.from('pdf').upload(f.name, f, { upsert: true, contentType: 'application/pdf' });
+      m.innerHTML += error ? `<div class="fail">${esc(f.name)}: ${esc(error.message)}</div>` : `<div class="pass">✓ ${esc(f.name)}</div>`;
+    }
+    listPdfs();
+  };
+}
+async function listPdfs() {
+  const { data, error } = await sb.storage.from('pdf').list('', { limit: 100 });
+  const el = $('#flist'); if (!el) return;
+  el.innerHTML = error ? esc(error.message) : data.length ? 'ไฟล์ในระบบ: ' + data.map((f) => esc(f.name)).join(', ') : 'ยังไม่มีไฟล์ PDF';
 }
 
 /* ---------- timer & modal ---------- */
