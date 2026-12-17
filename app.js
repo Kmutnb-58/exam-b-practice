@@ -1,6 +1,14 @@
 "use strict";
 /* ฝึกข้อสอบภาค ข. — สมาชิกและเนื้อหาอยู่ใน Supabase, ความคืบหน้าเก็บในเครื่อง */
-const KEYS = ['ก', 'ข', 'ค', 'ง'];
+const KEYS = ['ก', 'ข', 'ค', 'ง', 'จ'];
+const COURSE_NAMES = {
+  'exam-b': 'ภาค ข. นักทรัพยากรบุคคล กรมสรรพสามิต',
+  'stou-40101': 'มสธ. 40101 ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป',
+  'stou-41215': 'มสธ. 41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)',
+  'stou-41216': 'มสธ. 41216 กฎหมายอาญา',
+  english: 'ภาษาอังกฤษพื้นฐาน',
+};
+const courseName = (c) => COURSE_NAMES[c] || c;
 const PASS = 0.6;
 let DATA = { questions: [], note: '' }, Q = {}, SHEETS = [];
 let ME = null, PROFILE = null, ACCESS = [];
@@ -24,6 +32,7 @@ function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch 
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pct = (c, t) => (t ? Math.round((c / t) * 100) : 0);
 const fmtTime = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
@@ -66,10 +75,10 @@ async function enter(session) {
     SHEETS = (sh.data || []).map((x) => {
       const acc = ACCESS.find((r) => r.sheet === x.sheet);
       const allowed = isAdmin || (acc && new Date(acc.expires_at) > now);
-      const s = { sheet: x.sheet, title: x.title, qcount: x.qcount, nsec: x.sections, allowed, expires: acc ? acc.expires_at : null, ids: [], topics: new Map() };
+      const s = { sheet: x.sheet, title: x.title, course: x.course || 'exam-b', qcount: x.qcount, nsec: x.sections, allowed, expires: acc ? acc.expires_at : null, ids: [], topics: new Map() };
       const qd = quiz[x.sheet];
       if (allowed && qd) {
-        if (qd.note) DATA.note = qd.note;
+        if (qd.note && !DATA.note) DATA.note = qd.note;
         for (const q of qd.questions) {
           q.sheet = String(q.sheet);
           Q[q.id] = q; DATA.questions.push(q); s.ids.push(q.id);
@@ -91,11 +100,32 @@ function startRouting() {
   if (!routed) { window.addEventListener('hashchange', route); routed = true; }
   route();
 }
-const quizSheets = () => SHEETS.filter((s) => s.ids.length);
+const quizSheets = (c) => SHEETS.filter((s) => s.ids.length && (!c || s.course === c));
+const sheetOf = (id) => SHEETS.find((x) => String(x.sheet) === String(id));
+function short(s) {
+  if (!s) return '';
+  if (s.sheet === 'plan') return 'แผนอ่าน';
+  if (s.course === 'exam-b') return 'ชีท ' + s.sheet;
+  const id = String(s.sheet); const n = (id.match(/(\d+)$/) || [])[1] || '';
+  if (s.course === 'english') return id === 'eng-test' ? 'อังกฤษ วัดระดับ' : 'อังกฤษ บทที่ ' + n;
+  const code = s.course.split('-')[1] || s.course;
+  return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
+}
+function lab(s) { if (s.sheet === 'plan') return '🗓 ' + esc(s.title); if (s.course === 'exam-b') return 'ชีท ' + esc(s.sheet) + ' · ' + esc(s.title); return esc(s.title); }
+const courses = (list) => [...new Set(list.map((s) => s.course))];
+function grouped(list, render) {
+  const cs = courses(list);
+  return cs.map((c) => (cs.length > 1 || c !== 'exam-b' ? `<h3 class="grp">${esc(courseName(c))}</h3>` : '') + list.filter((s) => s.course === c).map(render).join('')).join('');
+}
 const isAdmin = () => !!(PROFILE && PROFILE.is_admin);
 boot();
 
 document.addEventListener('click', (e) => {
+  const sp = e.target.closest('[data-say]');
+  if (sp && 'speechSynthesis' in window) {
+    e.preventDefault(); speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(sp.dataset.say); u.lang = 'en-US'; u.rate = 0.9; speechSynthesis.speak(u); return;
+  }
   const g = e.target.closest('[data-go]');
   if (g) { e.preventDefault(); go(g.dataset.go); }
 });
@@ -128,7 +158,7 @@ function home() {
   if (!allowed.length && !isAdmin()) return pendingView();
   $('#app').innerHTML = `
     <section class="card hero">
-      <h1>ฝึกข้อสอบภาค ข.</h1>
+      <h1>${courses(SHEETS.filter((s) => s.allowed)).length > 1 ? 'ห้องฝึกข้อสอบ' : 'ฝึกข้อสอบภาค ข.'}</h1>
       <div class="small">สวัสดี ${esc(PROFILE.full_name || ME.email)} · ข้อสอบแนวที่เปิดได้ ${DATA.questions.length} ข้อ จาก ${quizSheets().length} ชีท</div>
       <div class="stats">
         <div class="stat"><b>${Math.min(seen, DATA.questions.length)}/${DATA.questions.length}</b><span>ข้อที่เคยทำ</span></div>
@@ -161,28 +191,29 @@ function accFor(ids) {
 }
 function topics() {
   $('#app').innerHTML = `<h1>ฝึกตามหัวข้อ</h1><p class="muted small">แตะชีทเพื่อเลือกเรื่องย่อยและจำนวนข้อ</p>
-    ${quizSheets().length > 1 ? `<button class="topic" data-sheet="all"><span><b>ทุกชีทที่เปิดได้รวมกัน</b><div class="meta">${DATA.questions.length} ข้อ</div></span><span>›</span></button>` : ''}
-    ${SHEETS.filter((s) => s.qcount).map((s) => {
+    ${courses(quizSheets()).filter((c) => quizSheets(c).length > 1).map((c) => `<button class="topic" data-sheet="all:${c}"><span><b>รวมทุกชุดที่เปิดได้${courses(quizSheets()).length > 1 ? ' · ' + esc(courseName(c)) : ''}</b><div class="meta">${quizSheets(c).reduce((a, s) => a + s.ids.length, 0)} ข้อ</div></span><span>›</span></button>`).join('')}
+    ${grouped(SHEETS.filter((s) => s.qcount), (s) => {
       if (!s.ids.length) return lockedRow(s);
       const a = accFor(s.ids), done = s.ids.filter((id) => S.qstat[id]).length;
-      return `<button class="topic" data-sheet="${s.sheet}"><span style="flex:1"><b>ชีท ${s.sheet} · ${esc(s.title)}</b>
+      return `<button class="topic" data-sheet="${s.sheet}"><span style="flex:1"><b>${lab(s)}</b>
         <div class="meta">${s.ids.length} ข้อ · ทำแล้ว ${done} · ${a.t ? 'ถูก ' + pct(a.c, a.t) + '%' : 'ยังไม่เคยทำ'}</div>
         <div class="bar"><i style="width:${pct(done, s.ids.length)}%"></i></div></span><span>›</span></button>`;
-    }).join('')}`;
+    })}`;
   document.querySelectorAll('button[data-sheet]').forEach((b) => (b.onclick = () => topicModal(b.dataset.sheet)));
 }
 function topicModal(sheet, preset) {
-  const s = sheet === 'all' ? null : SHEETS.find((x) => String(x.sheet) === sheet);
-  const pool = s ? s.ids : DATA.questions.map((q) => q.id);
+  const allC = sheet.startsWith('all:') ? sheet.slice(4) : null;
+  const s = allC ? null : sheetOf(sheet);
+  const pool = s ? s.ids : quizSheets(allC).flatMap((x) => x.ids);
   const subs = s ? [...s.topics.entries()] : [];
-  openModal(`<h2 style="margin-top:0">${s ? 'ชีท ' + s.sheet + ' · ' + esc(s.title) : 'ทุกชีทรวมกัน'}</h2>
-    ${subs.length > 1 ? `<label class="small muted">เรื่อง</label><select id="sub" class="btn block" style="justify-content:flex-start;font-weight:400"><option value="">ทุกเรื่องในชีทนี้ (${pool.length})</option>
+  openModal(`<h2 style="margin-top:0">${s ? lab(s) : 'รวมทุกชุด · ' + esc(courseName(allC))}</h2>
+    ${subs.length > 1 ? `<label class="small muted">เรื่อง</label><select id="sub" class="btn block" style="justify-content:flex-start;font-weight:400"><option value="">ทุกเรื่องในชุดนี้ (${pool.length})</option>
       ${subs.map(([t, n]) => `<option value="${esc(t)}">${esc(t)} (${n})</option>`).join('')}</select>` : ''}
     <label class="small muted" style="display:block;margin-top:10px">จำนวนข้อ</label>
     <select id="cnt" class="btn block" style="justify-content:flex-start;font-weight:400"><option value="0">ทั้งหมด</option><option value="10">10 ข้อ</option><option value="20">20 ข้อ</option><option value="30">30 ข้อ</option></select>
     <label class="opt"><input type="checkbox" id="unseen"> เฉพาะข้อที่ยังไม่เคยทำ</label>
     <label class="opt"><input type="checkbox" id="rnd" checked> สุ่มลำดับข้อ</label>
-    <label class="opt"><input type="checkbox" id="shuf" ${S.settings.shuffle ? 'checked' : ''}> สลับลำดับตัวเลือก ก ข ค ง</label>
+    <label class="opt"><input type="checkbox" id="shuf" ${S.settings.shuffle ? 'checked' : ''}> สลับลำดับตัวเลือก</label>
     <div class="row end" style="margin-top:8px"><button class="btn ghost" id="mx">ยกเลิก</button><button class="btn pri" id="mgo">เริ่มทำ</button></div>`);
   if (preset && $('#sub')) $('#sub').value = preset;
   $('#mx').onclick = closeModal;
@@ -194,7 +225,7 @@ function topicModal(sheet, preset) {
     if ($('#rnd').checked) ids = shuffle(ids);
     const n = +$('#cnt').value; if (n) ids = ids.slice(0, n);
     S.settings.shuffle = $('#shuf').checked;
-    const title = (s ? 'ชีท ' + s.sheet : 'ทุกชีท') + (sub ? ' · ' + sub : '');
+    const title = (s ? short(s) : 'รวมทุกชุด ' + courseName(allC)) + (sub ? ' · ' + sub : '');
     startSession('topic', title, ids, { instant: true });
   };
 }
@@ -224,21 +255,21 @@ function readView(id, sec) {
 }
 function readHome() {
   $('#app').innerHTML = `<h1>อ่านเนื้อหา</h1><p class="muted small">ชีทสรุปจัดทำ 17 ธ.ค. 2569 · 🔴 ต้องจำแม่น · 🟠 ควรรู้ · 🟢 อ่านผ่าน</p>
-    ${readSheets().map((s) => {
+    ${grouped(readSheets(), (s) => {
       if (!s.allowed) return lockedRow(s);
       const done = Object.keys(S.read).filter((k) => k.startsWith(s.sheet + ':')).length;
-      return `<button class="topic" data-go="read/${s.sheet}"><span style="flex:1"><b>${s.sheet === 'plan' ? '🗓 ' : 'ชีท ' + s.sheet + ' · '}${esc(s.title)}</b>
+      return `<button class="topic" data-go="read/${s.sheet}"><span style="flex:1"><b>${lab(s)}</b>
         <div class="meta">${done ? 'อ่านแล้ว ' + done + ' หัวข้อ' : 'ยังไม่ได้อ่าน'}${s.ids.length ? ' · ข้อสอบ ' + s.ids.length + ' ข้อ' : ''}</div></span><span>›</span></button>`;
-    }).join('')}
-    ${SHEETS.filter((x) => x.sheet !== 'plan').every((x) => x.allowed) ? `<button class="btn block" data-pdf="all.pdf">⬇︎ ดาวน์โหลด PDF ชีทรวมเล่ม</button>` : ''}`;
+    })}
+    ${SHEETS.filter((x) => x.course === 'exam-b' && x.sheet !== 'plan').every((x) => x.allowed) ? `<button class="btn block" data-pdf="all.pdf">⬇︎ ดาวน์โหลด PDF ชีทรวมเล่ม</button>` : ''}`;
   bindPdf();
 }
 function readToc(sh, d) {
   const n = d.sections.length;
   $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a></div>
-    <article class="reader">${d.intro}</article>
-    ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">✍️ ฝึกข้อสอบชีทนี้ (${sh.ids.length} ข้อ)</button>
-      <button class="btn" data-pdf="sheet-${sh.sheet}.pdf">PDF</button></div>` :
+    ${d.css ? `<style>${d.css}</style>` : ''}<article class="reader">${d.intro}</article>
+    ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">✍️ ฝึกข้อสอบชุดนี้ (${sh.ids.length} ข้อ)</button>
+      ${sh.course === 'exam-b' ? `<button class="btn" data-pdf="sheet-${sh.sheet}.pdf">PDF</button>` : ''}</div>` : sh.course !== 'exam-b' ? '' :
       `<div class="row" style="margin:12px 0"><button class="btn block" data-pdf="sheet-${sh.sheet}.pdf">⬇︎ PDF</button></div>`}
     <h2>สารบัญ</h2>
     ${d.sections.map((s, i) => `<button class="topic toc" data-go="read/${sh.sheet}/${i}"><span style="flex:1">
@@ -255,13 +286,13 @@ function readSection(sh, d, i) {
   const base = stripTitle(s.title);
   const match = [...(sh.topics ? sh.topics.keys() : [])].find((t) => t === base || base.startsWith(t) || t.startsWith(base));
   const last = i === d.sections.length - 1;
-  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${sh.sheet}">${sh.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + sh.sheet}</a></div>
-    <article class="reader"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
+  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${sh.sheet}">${short(sh)}</a></div>
+    ${d.css ? `<style>${d.css}</style>` : ''}<article class="reader"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
     ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">✍️ ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
     <nav class="navbar"><div class="in">
       <button class="btn" ${i === 0 ? 'disabled' : `data-go="read/${sh.sheet}/${i - 1}"`}>‹ ก่อนหน้า</button>
       <button class="btn ghost" data-go="read/${sh.sheet}" style="flex:.6">สารบัญ</button>
-      ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชีทนี้</button>` : `<button class="btn pri" data-go="read">จบ ✓</button>`)
+      ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชุดนี้</button>` : `<button class="btn pri" data-go="read">จบ ✓</button>`)
         : `<button class="btn pri" data-go="read/${sh.sheet}/${i + 1}">ถัดไป ›</button>`}
     </div></nav>`;
   if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet), match);
@@ -278,11 +309,11 @@ function wrongView() {
   const bySheet = quizSheets().map((s) => ({ s, n: s.ids.filter((id) => S.wrong[id]).length })).filter((x) => x.n);
   $('#app').innerHTML = `<h1>ทวนข้อที่ผิด</h1><p class="muted small">มี ${ids.length} ข้อ ตอบถูกในหน้านี้แล้วข้อนั้นจะออกจากรายการ</p>
     <button class="topic" data-w="all"><span><b>ทวนทั้งหมด</b><div class="meta">${ids.length} ข้อ สุ่มลำดับ</div></span><span>›</span></button>
-    ${bySheet.map(({ s, n }) => `<button class="topic" data-w="${s.sheet}"><span><b>ชีท ${s.sheet} · ${esc(s.title)}</b><div class="meta">${n} ข้อ</div></span><span>›</span></button>`).join('')}`;
+    ${bySheet.map(({ s, n }) => `<button class="topic" data-w="${s.sheet}"><span><b>${lab(s)}</b><div class="meta">${n} ข้อ</div></span><span>›</span></button>`).join('')}`;
   document.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => {
     const w = b.dataset.w;
     const pick = shuffle(ids.filter((id) => w === 'all' || String(Q[id].sheet) === w));
-    startSession('wrong', 'ทวนข้อที่ผิด' + (w === 'all' ? '' : ' · ชีท ' + w), pick, { instant: true });
+    startSession('wrong', 'ทวนข้อที่ผิด' + (w === 'all' ? '' : ' · ' + short(sheetOf(w))), pick, { instant: true });
   }));
 }
 
@@ -291,24 +322,30 @@ function examSetup() {
   const st = S.settings;
   $('#app').innerHTML = `<h1>สอบเสมือนจริง</h1>
     <div class="card">
-      <p class="small muted" style="margin-top:0">สุ่มข้อจากทุกชีทตามสัดส่วนจำนวนข้อของแต่ละชีท ทำได้ทุกข้อแล้วกดส่ง จึงจะเห็นคะแนนและเฉลย หมดเวลาระบบส่งให้เอง</p>
+      ${courses(quizSheets()).length > 1 ? `<label class="small muted">วิชา</label><select id="c" class="btn block" style="justify-content:flex-start;font-weight:400;margin-bottom:10px">${courses(quizSheets()).map((c) => `<option value="${esc(c)}" ${c === st.examC ? 'selected' : ''}>${esc(courseName(c))}</option>`).join('')}</select>` : ''}
+      <p class="small muted" style="margin-top:0">สุ่มข้อจากทุกชุดตามสัดส่วนจำนวนข้อของแต่ละชุด ทำได้ทุกข้อแล้วกดส่ง จึงจะเห็นคะแนนและเฉลย หมดเวลาระบบส่งให้เอง</p>
       <label class="small muted">จำนวนข้อ</label>
-      <select id="n" class="btn block" style="justify-content:flex-start;font-weight:400">${[50, 100, 150].map((n) => `<option value="${n}" ${n === st.examN ? 'selected' : ''}>${n} ข้อ</option>`).join('')}</select>
+      <select id="n" class="btn block" style="justify-content:flex-start;font-weight:400">${[20, 50, 100, 150].map((n) => `<option value="${n}" ${n === st.examN ? 'selected' : ''}>${n} ข้อ</option>`).join('')}</select>
       <label class="small muted" style="display:block;margin-top:10px">เวลา</label>
       <select id="m" class="btn block" style="justify-content:flex-start;font-weight:400">${[[60, '1 ชั่วโมง'], [90, '1 ชั่วโมง 30 นาที'], [120, '2 ชั่วโมง'], [150, '2 ชั่วโมง 30 นาที'], [0, 'ไม่จับเวลา']].map(([v, l]) => `<option value="${v}" ${v === st.examMin ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <label class="opt"><input type="checkbox" id="shuf" ${st.shuffle ? 'checked' : ''}> สลับลำดับตัวเลือก ก ข ค ง</label>
-      <p class="small muted">เกณฑ์ผ่านภาค ข. ร้อยละ 60</p>
+      <label class="opt"><input type="checkbox" id="shuf" ${st.shuffle ? 'checked' : ''}> สลับลำดับตัวเลือก</label>
+      <p class="small muted">เกณฑ์ผ่านร้อยละ 60 · ถ้าข้อในวิชามีไม่ถึงจำนวนที่เลือก จะใช้เท่าที่มี</p>
       <button class="btn acc block" id="go">เริ่มสอบ</button>
     </div>`;
   $('#go').onclick = () => {
     st.examN = +$('#n').value; st.examMin = +$('#m').value; st.shuffle = $('#shuf').checked;
-    const ids = stratified(Math.min(st.examN, DATA.questions.length));
-    startSession('exam', `สอบเสมือนจริง ${ids.length} ข้อ`, ids, { instant: false, minutes: st.examMin });
+    const c = $('#c') ? $('#c').value : courses(quizSheets())[0];
+    st.examC = c;
+    const ids = stratified(st.examN, c);
+    const cn = courses(quizSheets()).length > 1 ? ' · ' + courseName(c) : '';
+    startSession('exam', `สอบเสมือนจริง ${ids.length} ข้อ${cn}`, ids, { instant: false, minutes: st.examMin });
   };
 }
-function stratified(n) {
-  const total = DATA.questions.length;
-  const parts = quizSheets().map((s) => { const exact = (n * s.ids.length) / total; return { s, k: Math.floor(exact), r: exact % 1 }; });
+function stratified(n, c) {
+  const list = quizSheets(c);
+  const total = list.reduce((a, s) => a + s.ids.length, 0);
+  n = Math.min(n, total);
+  const parts = list.map((s) => { const exact = (n * s.ids.length) / total; return { s, k: Math.floor(exact), r: exact % 1 }; });
   let left = n - parts.reduce((a, p) => a + p.k, 0);
   parts.slice().sort((a, b) => b.r - a.r).forEach((p) => { if (left > 0 && p.k < p.s.ids.length) { p.k++; left--; } });
   // grouped by sheet, like a printed exam; shuffled inside each sheet
@@ -318,7 +355,7 @@ function stratified(n) {
 /* ---------- session ---------- */
 function startSession(mode, title, ids, o) {
   const order = {};
-  for (const id of ids) order[id] = S.settings.shuffle ? shuffle(KEYS) : KEYS.slice();
+  for (const id of ids) { const ks = KEYS.filter((k) => k in Q[id].choices); order[id] = S.settings.shuffle ? shuffle(ks) : ks; }
   S.session = { mode, title, ids, order, answers: {}, flags: {}, cur: 0, instant: !!o.instant, start: Date.now(),
     deadline: o.minutes ? Date.now() + o.minutes * 60000 : null, done: false };
   save();
@@ -339,15 +376,15 @@ function quiz() {
     let cls = '';
     if (locked) { if (orig === correct) cls = 'right'; else if (orig === picked) cls = 'wrong'; }
     else if (orig === picked) cls = 'sel';
-    return `<button class="choice ${cls}" data-c="${orig}" ${locked ? 'disabled' : ''}><span class="k">${KEYS[k]}</span><span>${esc(q.choices[orig])}</span></button>`;
+    return `<button class="choice ${cls}" data-c="${orig}" ${locked ? 'disabled' : ''}><span class="k">${KEYS[k]}</span><span>${fmt(q.choices[orig])}</span></button>`;
   }).join('');
 
   const answered = Object.keys(ss.answers).length;
   $('#app').innerHTML = `
-    <div class="qhead"><span>ข้อ ${i + 1} / ${ss.ids.length}</span><span class="pill">ชีท ${q.sheet}${q.topic ? ' · ' + esc(q.topic) : ''}</span></div>
+    <div class="qhead"><span>ข้อ ${i + 1} / ${ss.ids.length}</span><span class="pill">${esc(short(sheetOf(q.sheet)))}${q.topic ? ' · ' + esc(q.topic) : ''}</span></div>
     <div class="bar" style="margin-bottom:14px"><i style="width:${pct(ss.instant ? i + (locked ? 1 : 0) : answered, ss.ids.length)}%;background:var(--pri-2)"></i></div>
     <div class="card">
-      <div class="qtext">${esc(q.question)}</div>
+      <div class="qtext">${fmt(q.question)}</div>
       <div class="choices">${choiceHtml}</div>
       ${locked ? explainHtml(q, perm, picked) : ''}
     </div>
@@ -398,13 +435,13 @@ function record(id, ok, mode) {
 /* letter references in explanations follow the shuffled order */
 function remap(text, perm) {
   const disp = {}; perm.forEach((orig, k) => (disp[orig] = KEYS[k]));
-  return esc(text).replace(/(^|[\s·(\/,])([กขคง])\.(?=[\s,)]|$)/g, (m, pre, L) => pre + disp[L] + '.');
+  return fmt(text).replace(/(^|[\s·(\/,])([กขคงจ])\.(?=[\s,)]|$)/g, (m, pre, L) => pre + disp[L] + '.');
 }
 function explainHtml(q, perm, picked) {
   const ok = picked === q.answer;
   const letter = KEYS[perm.indexOf(q.answer)];
   return `<div class="explain">${picked === undefined ? '<b class="bad">ไม่ได้ตอบ</b>' : ok ? '<b class="ok">✓ ถูกต้อง</b>' : '<b class="bad">✗ ยังไม่ถูก</b>'}
-    · ตอบ <b>${letter}. ${esc(q.choices[q.answer])}</b>
+    · ตอบ <b>${letter}. ${fmt(q.choices[q.answer])}</b>
     ${q.explanation ? `<div>${remap(q.explanation, perm)}</div>` : ''}
     ${q.reference ? `<div class="ref">อ้างอิง: ${esc(q.reference)}</div>` : ''}</div>`;
 }
@@ -492,9 +529,9 @@ function review(filter) {
     <div class="row" style="margin-bottom:12px">${tab('all', 'ทุกข้อ')}${tab('wrong', 'ข้อที่ผิด')}${Object.keys(ss.flags).length ? tab('flag', 'ที่ทำเครื่องหมาย') : ''}</div>
     ${rows.length ? rows.map((r) => {
       const perm = ss.order[r.id];
-      return `<div class="card"><div class="qhead"><span>ข้อ ${r.k + 1}</span><span class="pill">ชีท ${r.q.sheet}${r.q.topic ? ' · ' + esc(r.q.topic) : ''}</span></div>
-        <div class="qtext" style="font-size:16px">${esc(r.q.question)}</div>
-        <div class="choices">${perm.map((orig, j) => `<div class="choice ${orig === r.q.answer ? 'right' : orig === r.a ? 'wrong' : ''}"><span class="k">${KEYS[j]}</span><span>${esc(r.q.choices[orig])}</span></div>`).join('')}</div>
+      return `<div class="card"><div class="qhead"><span>ข้อ ${r.k + 1}</span><span class="pill">${esc(short(sheetOf(r.q.sheet)))}${r.q.topic ? ' · ' + esc(r.q.topic) : ''}</span></div>
+        <div class="qtext" style="font-size:16px">${fmt(r.q.question)}</div>
+        <div class="choices">${perm.map((orig, j) => `<div class="choice ${orig === r.q.answer ? 'right' : orig === r.a ? 'wrong' : ''}"><span class="k">${KEYS[j]}</span><span>${fmt(r.q.choices[orig])}</span></div>`).join('')}</div>
         ${explainHtml(r.q, perm, r.a)}</div>`;
     }).join('') : '<div class="card empty">ไม่มีข้อในหมวดนี้</div>'}
     <div class="row"><button class="btn block" data-go="result">‹ กลับไปหน้าคะแนน</button></div>`;
@@ -544,7 +581,7 @@ function accessText(s) {
   return d > 0 ? `ใช้ได้ถึง ${fmtDay(s.expires)} (เหลือ ${d} วัน)` : `หมดอายุเมื่อ ${fmtDay(s.expires)}`;
 }
 function lockedRow(s) {
-  return `<div class="topic locked"><span style="flex:1"><b>🔒 ${s.sheet === 'plan' ? '' : 'ชีท ' + esc(s.sheet) + ' · '}${esc(s.title)}</b>
+  return `<div class="topic locked"><span style="flex:1"><b>🔒 ${lab(s)}</b>
     <div class="meta">${esc(accessText(s))} · ติดต่อแอดมินเพื่อขอเปิด</div></span></div>`;
 }
 function accessSummary() {
@@ -552,14 +589,14 @@ function accessSummary() {
   const act = SHEETS.filter((s) => s.allowed && s.expires);
   if (!act.length) return '';
   const soon = act.reduce((a, b) => (new Date(a.expires) < new Date(b.expires) ? a : b));
-  return `<p class="notice">สิทธิ์ใช้งานใกล้หมดที่สุด: ${soon.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(soon.sheet)} ${esc(accessText(soon))} · <a href="#account">ดูทั้งหมด</a></p>`;
+  return `<p class="notice">สิทธิ์ใช้งานใกล้หมดที่สุด: ${esc(short(soon))} ${esc(accessText(soon))} · <a href="#account">ดูทั้งหมด</a></p>`;
 }
 function pendingView() {
   const expired = SHEETS.some((s) => s.expires);
   $('#app').innerHTML = `<section class="card hero"><h1>${expired ? 'สิทธิ์ใช้งานหมดอายุ' : 'รอแอดมินอนุมัติ'}</h1>
       <div class="small">สวัสดี ${esc(PROFILE.full_name || ME.email)} ${expired ? 'สิทธิ์ของคุณหมดอายุแล้ว ติดต่อแอดมินเพื่อต่ออายุ' : 'สมัครสมาชิกเรียบร้อย เมื่อแอดมินอนุมัติแล้ว เนื้อหาและข้อสอบจะเปิดให้ทันที'}</div></section>
     <div class="card"><b>เนื้อหาในระบบ</b>
-      ${SHEETS.map((s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${s.sheet === 'plan' ? '🗓' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted">${s.qcount ? s.qcount + ' ข้อ' : ''}</span></div>`).join('') || '<p class="muted small">ยังไม่มีเนื้อหา</p>'}
+      ${grouped(SHEETS, (s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${lab(s)}</span><span class="muted">${s.qcount ? s.qcount + ' ข้อ' : ''}</span></div>`) || '<p class="muted small">ยังไม่มีเนื้อหา</p>'}
     </div>
     <button class="btn block" onclick="location.reload()">ตรวจสถานะอีกครั้ง</button>`;
 }
@@ -644,7 +681,7 @@ function accountView() {
     <div class="card"><b>${esc(PROFILE.full_name || '')}</b><div class="small muted">${esc(ME.email)}${PROFILE.phone ? ' · ' + esc(PROFILE.phone) : ''}</div>
       ${isAdmin() ? '<span class="pill ok" style="margin:6px 0 0">แอดมิน</span>' : ''}</div>
     <div class="card"><b>สิทธิ์การใช้งาน</b>
-      ${SHEETS.map((s) => `<div class="spread small" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${s.allowed ? '✅' : '🔒'} ${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted" style="text-align:right">${esc(accessText(s))}</span></div>`).join('')}
+      ${grouped(SHEETS, (s) => `<div class="spread small" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${s.allowed ? '✅' : '🔒'} ${lab(s)}</span><span class="muted" style="text-align:right">${esc(accessText(s))}</span></div>`)}
     </div>
     <button class="btn block" id="out">ออกจากระบบ</button>`;
   $('#out').onclick = async () => { await sb.auth.signOut(); location.hash = 'login'; };
@@ -688,9 +725,9 @@ function grantModal(x) {
     <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
     ${x.u.is_admin ? '<p class="small">บัญชีนี้เป็นแอดมิน เปิดได้ทุกชุดอยู่แล้ว</p>' : ''}
     <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกทั้งหมด</button></div>
-    ${SHEETS.map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
-      return `<label class="opt"><input type="checkbox" class="gs" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}
-        <div class="small muted">${r ? (on ? 'ถึง ' : 'หมดเมื่อ ') + fmtDay(r.expires_at) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')}
+    ${courses(SHEETS).map((c) => `<div class="spread grp"><b>${esc(courseName(c))}</b><button class="btn ghost allc" data-c="${esc(c)}" style="min-height:32px;padding:2px 10px">เลือกทั้งวิชา</button></div>` + SHEETS.filter((s) => s.course === c).map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
+      return `<label class="opt"><input type="checkbox" class="gs" data-c="${esc(s.course)}" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${lab(s)}
+        <div class="small muted">${r ? (on ? 'ถึง ' : 'หมดเมื่อ ') + fmtDay(r.expires_at) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')).join('')}
     <b>ใช้ได้กี่วัน (นับจากวันนี้)</b>
     <div class="row" style="margin:6px 0">${[7, 30, 60, 90, 180, 365].map((d) => `<button class="btn ghost dd" data-d="${d}" style="min-height:36px;padding:4px 12px">${d}</button>`).join('')}</div>
     <input id="days" type="number" min="1" max="3650" value="30" class="search" inputmode="numeric">
@@ -704,6 +741,7 @@ function grantModal(x) {
   upd(); $('#days').oninput = upd;
   document.querySelectorAll('.dd').forEach((b) => (b.onclick = () => { $('#days').value = b.dataset.d; upd(); }));
   $('#all').onclick = () => document.querySelectorAll('.gs').forEach((c) => (c.checked = true));
+  document.querySelectorAll('.allc').forEach((b) => (b.onclick = () => document.querySelectorAll('.gs[data-c="' + b.dataset.c + '"]').forEach((c) => (c.checked = true))));
   $('#mx').onclick = closeModal;
   const done = (err) => { if (err) { $('#gmsg').textContent = err.message; $('#gmsg').className = 'small fail'; return; } closeModal(); adminView(); };
   $('#save').onclick = async () => {
@@ -726,35 +764,39 @@ function grantModal(x) {
 async function adminContent() {
   $('#app').innerHTML = `<h1>เนื้อหาและ PDF</h1>${ADMIN_TABS('content')}
     <div class="card"><b>ชุดเนื้อหาในระบบ</b>
-      ${SHEETS.map((s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${s.sheet === 'plan' ? 'แผนอ่าน' : 'ชีท ' + esc(s.sheet)} · ${esc(s.title)}</span><span class="muted">${s.qcount} ข้อ · ${s.nsec} หัวข้อ</span></div>`).join('') || '<p class="small muted">ยังไม่มี นำเข้าไฟล์เนื้อหาด้านล่าง</p>'}
+      ${grouped(SHEETS, (s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${lab(s)}</span><span class="muted">${s.qcount} ข้อ · ${s.nsec} หัวข้อ</span></div>`) || '<p class="small muted">ยังไม่มี นำเข้าไฟล์เนื้อหาด้านล่าง</p>'}
     </div>
     <div class="card"><b>1. นำเข้าเนื้อหาและข้อสอบ</b>
-      <p class="small muted">เลือกไฟล์ <code>content-pack.json</code> ระบบจะเพิ่มหรือแทนที่ชีทเดิมที่ชื่อตรงกัน</p>
-      <input type="file" id="pack" accept=".json,application/json"><p id="pmsg" class="small"></p></div>
+      <p class="small muted">เลือกไฟล์ชุดเนื้อหา <code>.json</code> (เลือกหลายไฟล์พร้อมกันได้) ระบบจะเพิ่มหรือแทนที่ชุดเดิมที่ชื่อตรงกัน</p>
+      <input type="file" id="pack" accept=".json,application/json" multiple><p id="pmsg" class="small"></p></div>
     <div class="card"><b>2. อัปโหลด PDF</b>
       <p class="small muted">เลือกได้หลายไฟล์พร้อมกัน ชื่อไฟล์ต้องเป็น <code>sheet-1.pdf</code> … <code>sheet-7.pdf</code>, <code>sheet-plan.pdf</code> และ <code>all.pdf</code> (รวมเล่ม เปิดได้เฉพาะคนที่ได้สิทธิ์ครบทุกชีท)</p>
       <input type="file" id="pdfs" accept="application/pdf" multiple><p id="fmsg" class="small"></p>
       <div id="flist" class="small muted"></div></div>`;
   listPdfs();
   $('#pack').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
+    const files = [...e.target.files]; if (!files.length) return;
     const m = $('#pmsg'); m.textContent = 'กำลังนำเข้า…'; m.className = 'small';
+    let ns = 0, nc = 0;
     try {
-      const pack = JSON.parse(await f.text());
-      if (!pack.sheets || !pack.content) throw new Error('ไฟล์ไม่ใช่ชุดเนื้อหาของแอปนี้');
-      let r = await sb.from('sheets').upsert(pack.sheets); if (r.error) throw r.error;
-      for (const c of pack.content) {
-        m.textContent = 'กำลังนำเข้า ' + c.id + '…';
-        r = await sb.from('content').upsert({ ...c, updated_at: new Date().toISOString() }); if (r.error) throw r.error;
+      for (const f of files) {
+        const pack = JSON.parse(await f.text());
+        if (!pack.sheets || !pack.content) throw new Error(f.name + ' ไม่ใช่ชุดเนื้อหาของแอปนี้');
+        let r = await sb.from('sheets').upsert(pack.sheets); if (r.error) throw r.error;
+        ns += pack.sheets.length;
+        for (const c of pack.content) {
+          m.textContent = `${f.name}: กำลังนำเข้า ${c.id}… (${++nc})`;
+          r = await sb.from('content').upsert({ ...c, updated_at: new Date().toISOString() }); if (r.error) throw new Error(c.id + ': ' + r.error.message);
+        }
       }
-      m.textContent = `นำเข้าแล้ว ${pack.sheets.length} ชุด ${pack.content.length} ส่วน กำลังโหลดใหม่…`; m.className = 'small pass';
-      setTimeout(() => location.reload(), 900);
+      m.textContent = `นำเข้าแล้ว ${ns} ชุด ${nc} ส่วน กำลังโหลดใหม่…`; m.className = 'small pass';
+      setTimeout(() => location.reload(), 1200);
     } catch (err) { m.textContent = 'ผิดพลาด: ' + (err.message || err); m.className = 'small fail'; }
   };
   $('#pdfs').onchange = async (e) => {
     const m = $('#fmsg'); const files = [...e.target.files];
     for (const f of files) {
-      if (!/^(sheet-[a-z0-9]+|all)\.pdf$/.test(f.name)) { m.innerHTML += `<div class="fail">ข้าม ${esc(f.name)} (ชื่อไฟล์ไม่ตรงรูปแบบ)</div>`; continue; }
+      if (!/^(sheet-[a-z0-9-]+|all)\.pdf$/.test(f.name)) { m.innerHTML += `<div class="fail">ข้าม ${esc(f.name)} (ชื่อไฟล์ไม่ตรงรูปแบบ)</div>`; continue; }
       m.innerHTML += `<div>กำลังอัปโหลด ${esc(f.name)}…</div>`;
       const { error } = await sb.storage.from('pdf').upload(f.name, f, { upsert: true, contentType: 'application/pdf' });
       m.innerHTML += error ? `<div class="fail">${esc(f.name)}: ${esc(error.message)}</div>` : `<div class="pass">✓ ${esc(f.name)}</div>`;

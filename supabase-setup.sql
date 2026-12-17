@@ -25,8 +25,10 @@ create table if not exists public.sheets (
   title text not null,
   ord int not null default 0,
   qcount int not null default 0,
-  sections int not null default 0
+  sections int not null default 0,
+  course text not null default 'exam-b'
 );
+alter table public.sheets add column if not exists course text not null default 'exam-b';
 
 create table if not exists public.content (
   id text primary key,                 -- 'quiz-3', 'read-3'
@@ -51,9 +53,10 @@ $$;
 create or replace function public.has_all_sheets() returns boolean
 language sql stable security definer set search_path = public as $$
   select (select count(*) from public.access a join public.sheets t on t.sheet = a.sheet
-          where a.user_id = auth.uid() and a.expires_at > now() and t.sheet <> 'plan')
-       = (select count(*) from public.sheets where sheet <> 'plan')
-     and (select count(*) from public.sheets where sheet <> 'plan') > 0;
+          where a.user_id = auth.uid() and a.expires_at > now()
+            and t.sheet <> 'plan' and t.course = 'exam-b')
+       = (select count(*) from public.sheets where sheet <> 'plan' and course = 'exam-b')
+     and (select count(*) from public.sheets where sheet <> 'plan' and course = 'exam-b') > 0;
 $$;
 
 -- new sign-up -> profile row; the very first account becomes admin
@@ -129,7 +132,7 @@ drop policy if exists "pdf read by access" on storage.objects;
 create policy "pdf read by access" on storage.objects for select using (
   bucket_id = 'pdf' and (
     public.is_admin()
-    or (name ~ '^sheet-[a-z0-9]+\.pdf$' and public.has_access(substring(name from '^sheet-([a-z0-9]+)\.pdf$')))
+    or (name ~ '^sheet-[a-z0-9-]+\.pdf$' and public.has_access(substring(name from '^sheet-([a-z0-9-]+)\.pdf$')))
     or (name = 'all.pdf' and public.has_all_sheets())
   ));
 drop policy if exists "pdf admin insert" on storage.objects;

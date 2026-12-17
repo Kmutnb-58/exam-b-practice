@@ -151,3 +151,37 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--pri-2)}
 .pill.st-expired{color:var(--bad);border-color:var(--bad)}
 .warn{color:var(--flag)}
 code{font-size:13px;background:var(--bg);padding:1px 5px;border-radius:5px}
+h3.grp,.spread.grp{font-size:15px;margin:18px 0 8px;color:var(--pri-2)}
+.spread.grp{margin:14px 0 4px}
+.reader ul{margin:0 0 10px;padding-left:22px}
+.reader li{margin:3px 0}
+.reader li.sub{list-style:circle;margin-left:16px}
+.reader details.qa{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 8px;background:var(--bg)}
+.reader details.qa summary{cursor:pointer;font-weight:600}
+.reader details.qa[open] summary{margin-bottom:6px}
+/* STOU / English content */
+.reader .tblw{overflow-x:auto;margin:0 0 12px;-webkit-overflow-scrolling:touch}
+.reader .tblw table{border-collapse:collapse;min-width:100%;font-size:14px}
+.reader .tblw th,.reader .tblw td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+.reader .tblw th{background:var(--bg)}
+.reader blockquote{margin:0 0 12px;padding:8px 12px;border-left:4px solid var(--acc);background:var(--bg);border-radius:8px}
+.reader blockquote p:last-child{margin-bottom:0}
+.reader p.part{font-size:14px;font-weight:700;color:var(--pri-2);margin:0 0 8px}
+.reader h5{font-size:16px;margin:14px 0 6px}
+.reader div.qa{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--bg)}
+.reader div.qa .qq{font-weight:600}
+.reader div.qa ol.opts{list-style:none;padding-left:0;margin:0 0 8px;counter-reset:o}
+.reader div.qa ol.opts li{counter-increment:o;padding-left:26px;position:relative}
+.reader div.qa ol.opts li::before{position:absolute;left:0;font-weight:700}
+.reader div.qa ol.opts li:nth-child(1)::before{content:"ก."}.reader div.qa ol.opts li:nth-child(2)::before{content:"ข."}.reader div.qa ol.opts li:nth-child(3)::before{content:"ค."}.reader div.qa ol.opts li:nth-child(4)::before{content:"ง."}.reader div.qa ol.opts li:nth-child(5)::before{content:"จ."}
+.reader div.qa details{margin-top:4px}
+.reader div.qa summary{cursor:pointer;font-weight:600;color:var(--pri-2)}
+.reader .okans{color:var(--ok,#1b7f4b);font-weight:600}
+.reader .rs{background:#fff;color:#1a1a1a;border-radius:10px;padding:2px 10px 6px;font-size:16px}
+.reader .rs h1.cover{color:#1F3864}
+.reader .vocab{border-bottom:1px solid var(--line);padding:8px 0}
+.reader .dialog p{margin:0 0 8px}
+.say{border:0;background:none;padding:0 2px;font-size:17px;cursor:pointer;vertical-align:middle}
+.reader .rs p{text-align:left!important}
+.reader .rs h4{color:#1F3864}
+@media (prefers-color-scheme:dark){.reader .rs h4,.reader .rs h1.cover{color:#1F3864}.reader .rs .tblw th{background:#eef2f6}.reader .rs .tblw th,.reader .rs .tblw td{border-color:#c9d3dc}}
