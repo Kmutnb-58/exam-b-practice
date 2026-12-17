@@ -143,7 +143,7 @@ function route() {
   if (name === 'newpass') return newPassView();
   if (!ME) return authView(name === 'register' ? 'register' : 'login');
   if (name === 'admin' && !isAdmin()) return go('home');
-  const views = { home, read: readView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
+  const views = { home, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
 }
@@ -273,6 +273,7 @@ function readToc(sh, d) {
     ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">✍️ ฝึกข้อสอบชุดนี้ (${sh.ids.length} ข้อ)</button>
       ${sh.course === 'exam-b' ? `<button class="btn" data-pdf="sheet-${sh.sheet}.pdf">PDF</button>` : ''}</div>` : sh.course !== 'exam-b' ? '' :
       `<div class="row" style="margin:12px 0"><button class="btn block" data-pdf="sheet-${sh.sheet}.pdf">⬇︎ PDF</button></div>`}
+    ${d.pdf || (d.cards && d.cards.length) ? `<div class="row" style="margin:0 0 12px">${d.cards && d.cards.length ? `<button class="btn" style="flex:1" data-go="cards/${sh.sheet}">🃏 แฟลชการ์ด (${d.cards.length})</button>` : ''}${d.pdf && sh.course !== 'exam-b' ? `<button class="btn" style="flex:1" data-pdf="${esc(d.pdf)}">📄 ชีท PDF</button>` : ''}</div>` : ''}
     <h2>สารบัญ</h2>
     ${d.sections.map((s, i) => `<button class="topic toc" data-go="read/${sh.sheet}/${i}"><span style="flex:1">
       <span class="tnum">${esc(s.num || i + 1)}</span> ${esc(stripTitle(s.title))} <span class="small">${badges(s.title)}</span>
@@ -289,7 +290,8 @@ function readSection(sh, d, i) {
   const match = [...(sh.topics ? sh.topics.keys() : [])].find((t) => t === base || base.startsWith(t) || t.startsWith(base));
   const last = i === d.sections.length - 1;
   $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${sh.sheet}">${short(sh)}</a></div>
-    ${d.css ? `<style>${d.css}</style>` : ''}<article class="reader"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
+    ${d.css ? `<style>${d.css}</style>` : ''}${/class="red"/.test(s.html) ? `<button class="btn block" id="hide" style="margin-bottom:10px">🙈 ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)</button>` : ''}
+    <article class="reader" id="art"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
     ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">✍️ ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
     <nav class="navbar"><div class="in">
       <button class="btn" ${i === 0 ? 'disabled' : `data-go="read/${sh.sheet}/${i - 1}"`}>‹ ก่อนหน้า</button>
@@ -299,7 +301,57 @@ function readSection(sh, d, i) {
     </div></nav>`;
   if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet), match);
   if ($('#prac2')) $('#prac2').onclick = () => topicModal(String(sh.sheet));
+  if ($('#hide')) $('#hide').onclick = () => {
+    const on = $('#art').classList.toggle('drill');
+    $('#hide').textContent = on ? '👁 แสดงคำแดงทั้งหมด' : '🙈 ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)';
+    document.querySelectorAll('#art b.red').forEach((b) => b.classList.remove('peek'));
+  };
+  $('#art').onclick = (e) => { const r = e.target.closest('b.red'); if (r && $('#art').classList.contains('drill')) r.classList.toggle('peek'); };
+  bindPdf();
 }
+
+/* ---------- flashcards ---------- */
+function cardsView(id) {
+  const sh = readSheets().find((x) => String(x.sheet) === id);
+  if (!sh || !sh.allowed) return go('read');
+  $('#app').innerHTML = '<p class="loading">กำลังโหลด…</p>';
+  loadSheet(id).then((d) => {
+    const all = (d.cards || []).map((c, i) => ({ ...c, i }));
+    if (!all.length) return go('read/' + id);
+    S.cards = S.cards || {};
+    const key = (c) => id + ':' + c.i;
+    let deck = shuffle(all.filter((c) => S.cards[key(c)] !== 'ok'));
+    if (!deck.length) deck = shuffle(all.slice());
+    let k = 0, flip = false;
+    const nl = (t) => esc(t).replace(/\n/g, '<br>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const draw = () => {
+      const known = all.filter((c) => S.cards[key(c)] === 'ok').length;
+      if (k >= deck.length) {
+        $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${id}">${short(sh)}</a></div>
+          <div class="card empty">จบชุดนี้แล้ว 🎉<br>จำได้ ${known} / ${all.length} ใบ</div>
+          <button class="btn pri block" id="again">ทบทวนใบที่ยังไม่แม่น</button>
+          <button class="btn block" id="reset" style="margin-top:8px">เริ่มใหม่ทั้งหมด</button>`;
+        $('#again').onclick = () => { deck = shuffle(all.filter((c) => S.cards[key(c)] !== 'ok')); if (!deck.length) deck = shuffle(all.slice()); k = 0; flip = false; draw(); };
+        $('#reset').onclick = () => { all.forEach((c) => delete S.cards[key(c)]); save(); deck = shuffle(all.slice()); k = 0; flip = false; draw(); };
+        return;
+      }
+      const c = deck[k];
+      $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${id}">${short(sh)}</a> › แฟลชการ์ด</div>
+        <p class="small muted">ใบที่ ${k + 1} / ${deck.length} · จำได้แล้ว ${known} / ${all.length}</p>
+        <button class="fcard ${flip ? 'back' : ''}" id="fc">${flip ? `<div class="small muted">${nl(c.f)}</div><div class="fb">${nl(c.b)}</div>` : `<div class="ff">${nl(c.f)}</div><div class="small muted">แตะเพื่อดูคำตอบ</div>`}</button>
+        ${c.say ? `<button class="btn block" data-say="${esc(c.say)}" style="margin-top:8px">🔊 ฟังเสียง</button>` : ''}
+        <nav class="navbar"><div class="in">
+          <button class="btn" id="no" style="flex:1">ยังไม่แม่น</button>
+          <button class="btn pri" id="yes" style="flex:1">จำได้ ✓</button>
+        </div></nav>`;
+      $('#fc').onclick = () => { flip = !flip; draw(); };
+      $('#no').onclick = () => { S.cards[key(c)] = 'no'; save(); deck.push(c); k++; flip = false; draw(); };
+      $('#yes').onclick = () => { S.cards[key(c)] = 'ok'; save(); k++; flip = false; draw(); };
+    };
+    draw();
+  }).catch(() => { $('#app').innerHTML = '<div class="card empty">โหลดไม่สำเร็จ</div>'; });
+}
+
 
 /* ---------- wrong bank ---------- */
 function wrongView() {

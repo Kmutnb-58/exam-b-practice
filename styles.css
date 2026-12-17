@@ -189,3 +189,9 @@ h3.grp,.spread.grp{font-size:15px;margin:18px 0 8px;color:var(--pri-2)}
 @media (prefers-color-scheme:dark){.reader b.red{color:#ff8a7a}}
 .reader .law-art{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
 .reader .lawp{text-indent:1.5em}
+.reader.drill b.red{color:transparent;background:color-mix(in srgb,#c0392b 18%,transparent);border-bottom:2px dashed #c0392b;border-radius:3px;cursor:pointer}
+.reader.drill b.red.peek{color:#c0392b;background:none}
+.fcard{display:flex;flex-direction:column;justify-content:center;gap:10px;width:100%;min-height:52vh;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:var(--shadow);text-align:center;color:var(--ink);font:inherit}
+.fcard .ff{font-size:22px;font-weight:700;line-height:1.5}
+.fcard.back{text-align:left;justify-content:flex-start}
+.fcard .fb{font-size:16px;line-height:1.7}
