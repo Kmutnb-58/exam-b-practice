@@ -113,7 +113,7 @@ function short(s) {
   const code = s.course.split('-')[1] || s.course;
   return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
 }
-function lab(s) { if (s.sheet === 'plan') return '🗓 ' + esc(s.title); if (s.course === 'exam-b') return 'ชีท ' + esc(s.sheet) + ' · ' + esc(s.title); return esc(s.title); }
+function lab(s) { if (s.sheet === 'plan') return esc(s.title); if (s.course === 'exam-b') return 'ชีท ' + esc(s.sheet) + ' · ' + esc(s.title); return esc(s.title); }
 const courses = (list) => [...new Set(list.map((s) => s.course))];
 function grouped(list, render) {
   const cs = courses(list);
@@ -140,49 +140,193 @@ function route() {
   $('#topright').innerHTML = '';
   const h = location.hash.slice(1) || 'home';
   const [name, arg, arg2] = h.split('/');
-  if (name === 'newpass') return newPassView();
-  if (!ME) return authView(name === 'register' ? 'register' : 'login');
+  if (name === 'newpass') { renderNav('newpass'); return newPassView(); }
+  if (!ME) { renderNav('login'); return authView(name === 'register' ? 'register' : 'login'); }
   if (name === 'admin' && !isAdmin()) return go('home');
-  const views = { home, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
+  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
+  renderNav(name);
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
+}
+
+/* ---------- categories ---------- */
+const COURSES = {
+  'exam-b': { code: 'ภาค ข.', name: 'นักทรัพยากรบุคคลปฏิบัติการ', color: 'teal', icon: 'doc' },
+  'stou-40101': { code: '40101', name: 'ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป', color: 'blue', icon: 'book' },
+  'stou-41215': { code: '41215', name: 'กฎหมายแพ่ง (ละเมิด / ทรัพย์)', color: 'purple', icon: 'book' },
+  'stou-41216': { code: '41216', name: 'กฎหมายอาญา', color: 'navy', icon: 'book' },
+  english: { code: 'ENG', name: 'ภาษาอังกฤษพื้นฐาน', color: 'blue', icon: 'book' },
+  'law-codes': { code: 'ตัวบท', name: 'ป.อ. / ป.พ.พ. (ฝึกจำ)', color: 'purple', icon: 'doc' },
+};
+const cinfo = (c) => COURSES[c] || { code: '', name: courseName(c), color: 'navy', icon: 'book' };
+/* category tree: STOU > สาขา > วิชา, สอบข้าราชการ > กระทรวง > กรม > ตำแหน่ง */
+const CATS = [
+  { id: 'stou', name: 'มสธ.', sub: 'มหาวิทยาลัยสุโขทัยธรรมาธิราช', color: 'blue', icon: 'cap', cta: 'เข้าห้อง', crumb: 'มสธ. (STOU)', step: 'สาขา', kids: [
+    { id: 'law', name: 'สาขานิติศาสตร์', color: 'blue', icon: 'cap', courses: ['stou-40101', 'stou-41215', 'stou-41216'] },
+  ] },
+  { id: 'gov', name: 'สอบ ข้าราชการ', sub: 'กระทรวง › กรม › ตำแหน่ง', color: 'teal', icon: 'bank', cta: 'เลือกตำแหน่ง', crumb: 'สอบข้าราชการ', step: 'กระทรวง', kids: [
+    { id: 'mof', name: 'กระทรวงการคลัง', color: 'teal', icon: 'bank', step: 'กรม', kids: [
+      { id: 'excise', name: 'กรมสรรพสามิต', color: 'teal', icon: 'bank', step: 'ตำแหน่ง', courses: ['exam-b'] },
+    ] },
+  ] },
+  { id: 'basic', name: 'วิชาพื้นฐาน', sub: 'ภาษาอังกฤษ · ตัวบทกฎหมาย (ฝึกจำ)', color: 'purple', icon: 'grid', cta: 'เริ่มเลย', courses: ['english', 'law-codes'], rest: true },
+];
+const IC = {
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  redo: '<path d="M4 4v6h6"/><path d="M20 20a8 8 0 0 0-14.9-9.9L4 10"/>',
+  chart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>', back: '<path d="M15 6l-6 6 6 6"/>', arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+  book: '<path d="M2 5c3-1.5 6-1.5 10 1 4-2.5 7-2.5 10-1v14c-3-1.5-6-1.5-10 1-4-2.5-7-2.5-10-1z"/><path d="M12 6v14"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>',
+  cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',
+  bank: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+};
+const ic = (k, n = 22, sw = 2) => `<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
+const present = () => new Set(SHEETS.map((s) => s.course));
+function nodeCourses(n) {
+  const has = present();
+  let cs = (n.courses || []).filter((c) => has.has(c));
+  if (n.rest) { const known = new Set(); const walk = (x) => { (x.courses || []).forEach((c) => known.add(c)); (x.kids || []).forEach(walk); }; CATS.forEach(walk); cs = cs.concat([...has].filter((c) => !known.has(c))); }
+  return cs;
+}
+const allCourses = (n) => nodeCourses(n).concat(...(n.kids || []).map(allCourses));
+function findNode(path) {
+  let list = CATS, node = null; const trail = [];
+  for (const id of path.split('.')) { node = (list || []).find((x) => x.id === id); if (!node) return null; trail.push(node); list = node.kids; }
+  return { node, trail };
+}
+function gcard(go, color, icon, title, sub, cta, cls = '') {
+  return `<a class="gcard g-${color} ${cls}" href="#${go}"><span class="bgic">${ic(icon, 130, 1.6)}</span><span class="icn">${ic(icon, 26)}</span>
+    <span class="t">${title}</span><span class="s">${sub}</span><span class="cta">${cta}${ic('arrow', 20)}</span></a>`;
+}
+function cstats(c) {
+  const ids = quizSheets(c).flatMap((s) => s.ids);
+  const seen = ids.filter((id) => S.qstat[id]).length;
+  const a = accFor(ids);
+  return { n: ids.length, seen, p: pct(seen, ids.length), acc: a.t ? pct(a.c, a.t) : null, wrong: ids.filter((id) => S.wrong[id]).length };
+}
+function ccard(c) {
+  const i = cinfo(c), st = cstats(c), sh = SHEETS.filter((s) => s.course === c), open = sh.some((s) => s.allowed);
+  const units = sh.filter((s) => s.sheet !== 'plan').length;
+  return `<a class="ccard g-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
+    <span class="code">${esc(i.code)}</span><span class="nm">${esc(i.name)}</span>
+    <span class="mt"><span>${units} ชุด${st.n ? ' · ' + st.n + ' ข้อ' : ''}${open ? '' : ' · ยังไม่ได้รับสิทธิ์'}</span><span>${st.n ? st.p + '%' : ''}</span></span>
+    <span class="wbar"><i style="width:${st.p}%"></i></span></a>`;
+}
+function backbar(title, back, crumb) {
+  return `<div class="backbar"><a class="bk" href="#${back}" aria-label="ย้อนกลับ">${ic('back')}</a><div style="min-width:0">${crumb ? `<div class="cr">${crumb}</div>` : ''}<h1>${title}</h1></div></div>`;
 }
 
 /* ---------- home ---------- */
 function home() {
   const H = S.history;
-  const exams = H.filter((h) => h.mode === 'exam');
-  const best = exams.length ? Math.max(...exams.map((h) => pct(h.score, h.total))) : null;
-  const seen = Object.keys(S.qstat).length;
   const nWrong = Object.keys(S.wrong).length;
   const sess = S.session && !S.session.done ? S.session : null;
   const allowed = SHEETS.filter((x) => x.allowed);
   if (!allowed.length && !isAdmin()) return pendingView();
+  const all = DATA.questions.map((q) => q.id);
+  const seen = all.filter((id) => S.qstat[id]).length, a = accFor(all);
+  const name = (PROFILE.full_name || '').trim().split(/\s+/)[0];
+  const cats = CATS.filter((n) => allCourses(n).length);
+  const big = cats.slice(0, 2), restC = cats.slice(2);
   $('#app').innerHTML = `
-    <section class="card hero">
-      <h1>${courses(SHEETS.filter((s) => s.allowed)).length > 1 ? 'ห้องฝึกข้อสอบ' : 'ฝึกข้อสอบภาค ข.'}</h1>
-      <div class="small">สวัสดี ${esc(PROFILE.full_name || ME.email)} · ข้อสอบแนวที่เปิดได้ ${DATA.questions.length} ข้อ จาก ${quizSheets().length} ชีท</div>
-      <div class="stats">
-        <div class="stat"><b>${Math.min(seen, DATA.questions.length)}/${DATA.questions.length}</b><span>ข้อที่เคยทำ</span></div>
-        <div class="stat"><b>${best === null ? '–' : best + '%'}</b><span>สอบเสมือนสูงสุด</span></div>
-        <div class="stat"><b>${nWrong}</b><span>ข้อที่ต้องทวน</span></div>
+    <div class="hello"><div><div class="small">ยินดีต้อนรับ</div><div class="hd">สวัสดี${name ? ' คุณ' + esc(name) : 'ครับ'}</div></div></div>
+    <section class="cream g-cream">
+      <div class="ttl">วันนี้ <span>พร้อมแค่ไหน</span></div>
+      <div class="tiles">
+        ${sess ? `<a class="tile gold" href="#quiz"><b>ทำต่อ</b><span>${esc(sess.title)}<br>ตอบแล้ว ${Object.keys(sess.answers).length}/${sess.ids.length}</span></a>`
+          : `<a class="tile gold" href="#exam"><b>สอบ</b><span>สอบจับเวลา<br>เสมือนจริง</span></a>`}
+        <div class="tile"><b>${pct(seen, all.length)}<small>%</small></b><span>ข้อที่เคยทำ<br>${seen}/${all.length} ข้อ</span></div>
+        <div class="tile"><b>${a.t ? pct(a.c, a.t) : '–'}<small>${a.t ? '%' : ''}</small></b><span>ตอบถูก<br>เฉลี่ย</span></div>
+        <a class="tile" href="#wrong"><b>${nWrong}<small> ข้อ</small></b><span>รอทวน<br>ข้อที่ผิด</span></a>
       </div>
+      ${sess ? `<div class="row end" style="margin-top:8px"><button class="btn ghost" id="discard" style="color:#5c5136;border-color:rgba(0,0,0,.15);min-height:36px;padding:4px 12px">ทิ้งชุดที่ทำค้าง</button></div>` : ''}
+      <p class="foot">${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')} · คะแนนเก็บในเครื่องนี้</p>
     </section>
-    ${sess ? `<div class="card spread"><div><b>ทำค้างไว้:</b> ${esc(sess.title)}<div class="small muted">ตอบแล้ว ${Object.keys(sess.answers).length}/${sess.ids.length} ข้อ</div></div>
-      <div class="row"><button class="btn ghost" id="discard">ทิ้ง</button><button class="btn pri" data-go="quiz">ทำต่อ</button></div></div>` : ''}
     ${isAdmin() && !SHEETS.length ? `<div class="card"><b>ยังไม่มีเนื้อหาในระบบ</b><p class="small muted">ไปที่ จัดการสมาชิก › เนื้อหาและ PDF เพื่อนำเข้าไฟล์ content-pack.json</p><button class="btn pri" data-go="admin/content">นำเข้าเนื้อหา</button></div>` : ''}
-    <div class="modes">
-      <button class="mode" data-go="read"><span class="ic">📖</span><span><b>อ่านเนื้อหา</b><span>ชีทสรุปแบ่งตามหัวข้อ · เปิดได้ ${allowed.length}/${SHEETS.length} ชุด ${readCount() ? '· อ่านแล้ว ' + readCount() + ' หัวข้อ' : ''}</span></span></button>
-      <button class="mode" data-go="exam"><span class="ic">⏱️</span><span><b>สอบเสมือนจริง</b><span>สุ่ม ${S.settings.examN} ข้อ เฉลี่ยทุกชีท จับเวลา ดูเฉลยตอนส่ง</span></span></button>
-      <button class="mode" data-go="topics"><span class="ic">📚</span><span><b>ฝึกตามหัวข้อ</b><span>เลือกชีทหรือเรื่องย่อย เฉลยทันทีทีละข้อ</span></span></button>
-      <button class="mode" data-go="wrong"><span class="ic">🔁</span><span><b>ทวนข้อที่ผิด</b><span>${nWrong ? nWrong + ' ข้อรอทวน' : 'ยังไม่มีข้อผิด'} · ตอบถูกแล้วออกจากรายการ</span></span></button>
-      <button class="mode" data-go="history"><span class="ic">📈</span><span><b>ประวัติคะแนน</b><span>${H.length} ครั้ง · ความแม่นแยกตามชีท</span></span></button>
-    </div>
-    ${isAdmin() ? `<button class="mode" data-go="admin" style="margin-top:10px"><span class="ic">🛡️</span><span><b>จัดการสมาชิก (แอดมิน)</b><span>อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา</span></span></button>` : ''}
-    ${accessSummary()}
-    <p class="notice">${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')}<br>คะแนนและข้อที่ผิดเก็บไว้ในเครื่องนี้เท่านั้น</p>`;
+    <h2 class="sec-h">เลือกหมวด</h2>
+    ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
+    ${restC.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta, 'short')).join('')}
+    ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}`;
   const d = $('#discard');
   if (d) d.onclick = () => { if (confirm('ทิ้งชุดที่ทำค้างไว้?')) { S.session = null; save(); home(); } };
+}
+function catSub(n) {
+  if (n.id === 'stou') { const k = (n.kids || []).filter((x) => allCourses(x).length); return k.map((x) => x.name).join(' · ') + ' · ' + allCourses(n).length + ' วิชา'; }
+  if (n.courses && !n.kids) return nodeCourses(n).map((c) => cinfo(c).name).join(' · ');
+  return n.sub || '';
+}
+function catView(path) {
+  const f = path && findNode(path);
+  if (!f) return go('home');
+  const { node, trail } = f;
+  const up = trail.length > 1 ? 'cat/' + path.split('.').slice(0, -1).join('.') : 'home';
+  const crumb = trail.slice(0, -1).map((x) => esc(x.crumb || x.name)).join(' › ');
+  const kids = (node.kids || []).filter((k) => allCourses(k).length);
+  const cs = nodeCourses(node);
+  const gov = trail[0].id === 'gov';
+  $('#app').innerHTML = backbar(esc(trail.length === 1 && node.crumb ? node.crumb : node.name), up, crumb) +
+    (gov ? `<div class="steps">${['กระทรวง', 'กรม', 'ตำแหน่ง'].map((s, i) => `<span${trail[i + 1] ? '' : ' style="background:var(--card)"'}><i>${i + 1}</i>${esc(trail[i + 1] ? trail[i + 1].name : s)}</span>`).join('')}</div>` : '') +
+    (kids.length ? `<h2 class="sec-h">${esc(node.step || 'เลือก')}</h2>${kids.map((k) => gcard('cat/' + path + '.' + k.id, k.color, k.icon, esc(k.name), allCourses(k).length + (gov && !k.kids ? ' ตำแหน่ง' : ' วิชา'), 'เข้า', 'short')).join('')}` : '') +
+    (cs.length ? `<h2 class="sec-h">${gov ? 'ตำแหน่งที่เปิดฝึก' : 'วิชา'}</h2>${cs.map(ccard).join('')}` : '');
+}
+function courseView(c) {
+  const sh = SHEETS.filter((s) => s.course === c);
+  if (!c || !sh.length) return go('home');
+  const i = cinfo(c), st = cstats(c);
+  let trail = null;
+  const walk = (list, p) => { for (const n of list) { const pp = p.concat(n); if (nodeCourses(n).includes(c)) trail = pp; if (n.kids) walk(n.kids, pp); } };
+  walk(CATS, []);
+  const up = trail ? 'cat/' + trail.map((n) => n.id).join('.') : 'home';
+  const crumb = trail ? trail.map((n) => esc(n.crumb || n.name)).join(' › ') : '';
+  const canRead = sh.some((s) => s.allowed && (s.nsec || s.sheet === 'plan')), canQuiz = quizSheets(c).length > 0;
+  const title = i.code && i.code !== 'ภาค ข.' ? esc(i.code + ' ' + i.name) : esc(i.name);
+  $('#app').innerHTML = backbar(title, up, crumb) + `
+    <section class="cream g-cream" style="margin-top:12px">
+      <div class="tiles t3">
+        <div class="tile"><b>${st.p}<small>%</small></b><span>ทำแล้ว</span></div>
+        <div class="tile"><b>${st.acc === null ? '–' : st.acc}<small>${st.acc === null ? '' : '%'}</small></b><span>ตอบถูก</span></div>
+        <button class="tile gold" id="cw"><b>${st.wrong}</b><span>รอทวน</span></button>
+      </div></section>
+    ${sh.every((s) => !s.allowed) ? `<div class="card" style="margin-top:12px"><b>ยังไม่ได้รับสิทธิ์วิชานี้</b><div class="small muted">ติดต่อแอดมินเพื่อขอเปิด</div></div>` : `
+    <div class="cards2" style="margin-top:14px">
+      ${canRead ? gcard('readc/' + c, 'teal', 'book', 'อ่าน', 'ชีทสรุป · PDF · แฟลชการ์ด', 'เปิดชีท') : ''}
+      ${canQuiz ? gcard('topics/' + c, 'purple', 'pen', 'ฝึก', 'เลือกชุด เฉลยทันทีทีละข้อ', 'เลือกชุด') : ''}
+    </div>
+    ${canQuiz ? `<div style="margin-top:12px">${gcard('exam/' + c, 'navy', 'clock', 'สอบจับเวลา', 'สุ่มทุกชุด · จับเวลา · ดูคะแนนตอนส่ง', 'เริ่มสอบ', 'short')}</div>` : ''}`}
+    <h2 class="sec-h">ชุดในวิชานี้</h2>
+    ${sh.map((s, k) => urow(s, k)).join('')}`;
+  $('#cw').onclick = () => {
+    const ids = shuffle(quizSheets(c).flatMap((s) => s.ids).filter((id) => S.wrong[id]));
+    if (!ids.length) return alert('ยังไม่มีข้อที่ผิดในวิชานี้');
+    startSession('wrong', 'ทวนข้อที่ผิด · ' + (i.code || courseName(c)), ids, { instant: true });
+  };
+  document.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => {
+    const s = sheetOf(b.dataset.u);
+    if (s.nsec || s.sheet === 'plan') go('read/' + s.sheet); else topicModal(String(s.sheet));
+  }));
+}
+function urow(s, k) {
+  const id = String(s.sheet), n = (id.match(/(\d+)$/) || [])[1];
+  const tag = s.sheet === 'plan' ? 'แผน' : /-sum$/.test(id) ? 'สรุป' : s.course === 'exam-b' ? id : n || k + 1;
+  if (!s.allowed) return `<div class="urow locked"><span class="n">${esc(tag)}</span><span class="x"><b>${esc(s.title)}</b><small>${esc(accessText(s))}</small></span></div>`;
+  const done = s.ids.filter((x) => S.qstat[x]).length, a = accFor(s.ids);
+  const meta = s.ids.length ? `${s.ids.length} ข้อ · ${a.t ? 'ถูก ' + pct(a.c, a.t) + '%' : 'ยังไม่เคยทำ'}` : (s.nsec ? s.nsec + ' หัวข้อ' : '');
+  return `<button class="urow" data-u="${esc(id)}"><span class="n">${esc(tag)}</span><span class="x"><b>${esc(s.title)}</b><small>${meta}</small>${s.ids.length ? `<div class="bar"><i style="width:${pct(done, s.ids.length)}%"></i></div>` : ''}</span>${ic('chev', 20)}</button>`;
+}
+function renderNav(name) {
+  const nav = $('#bnav'); if (!nav) return;
+  const hide = !ME || ['quiz', 'cards', 'newpass', 'login', 'register'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
+  nav.hidden = hide;
+  if (hide) return;
+  const cur = { wrong: 'wrong', history: 'history', account: 'account', admin: 'account' }[name] || 'home';
+  nav.innerHTML = [['home', 'home', 'หน้าแรก'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['account', 'user', 'บัญชี']]
+    .map(([h, k, l]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${ic(k, 24)}<span>${l}</span></a>`).join('');
 }
 
 /* ---------- topic practice ---------- */
@@ -191,10 +335,12 @@ function accFor(ids) {
   for (const id of ids) { const s = S.qstat[id]; if (s) { c += s.c; t += s.c + s.w; } }
   return { c, t };
 }
-function topics() {
-  $('#app').innerHTML = `<h1>ฝึกตามหัวข้อ</h1><p class="muted small">แตะชีทเพื่อเลือกเรื่องย่อยและจำนวนข้อ</p>
-    ${courses(quizSheets()).filter((c) => quizSheets(c).length > 1).map((c) => `<button class="topic" data-sheet="all:${c}"><span><b>รวมทุกชุดที่เปิดได้${courses(quizSheets()).length > 1 ? ' · ' + esc(courseName(c)) : ''}</b><div class="meta">${quizSheets(c).reduce((a, s) => a + s.ids.length, 0)} ข้อ</div></span><span>›</span></button>`).join('')}
-    ${grouped(SHEETS.filter((s) => s.qcount), (s) => {
+function topics(cf) {
+  if (cf && !SHEETS.some((s) => s.course === cf)) cf = null;
+  const qs = (c) => quizSheets(c).filter((s) => !cf || s.course === cf);
+  $('#app').innerHTML = `${cf ? backbar('ฝึก', 'course/' + cf, esc(cinfo(cf).code + ' ' + cinfo(cf).name)) : '<h1>ฝึกตามหัวข้อ</h1>'}<p class="muted small">แตะชุดเพื่อเลือกเรื่องย่อยและจำนวนข้อ เฉลยทันทีทีละข้อ</p>
+    ${courses(qs()).filter((c) => qs(c).length > 1).map((c) => `<button class="topic" data-sheet="all:${c}"><span><b>รวมทุกชุดที่เปิดได้${!cf && courses(qs()).length > 1 ? ' · ' + esc(courseName(c)) : ''}</b><div class="meta">${qs(c).reduce((a, s) => a + s.ids.length, 0)} ข้อ</div></span><span>›</span></button>`).join('')}
+    ${grouped(SHEETS.filter((s) => s.qcount && (!cf || s.course === cf)), (s) => {
       if (!s.ids.length) return lockedRow(s);
       const a = accFor(s.ids), done = s.ids.filter((id) => S.qstat[id]).length;
       return `<button class="topic" data-sheet="${s.sheet}"><span style="flex:1"><b>${lab(s)}</b>
@@ -255,25 +401,26 @@ function readView(id, sec) {
   loadSheet(id).then((d) => (sec === undefined ? readToc(sh, d) : readSection(sh, d, +sec)))
     .catch(() => { $('#app').innerHTML = '<div class="card empty">โหลดเนื้อหาไม่สำเร็จ ลองใหม่อีกครั้ง</div>'; });
 }
-function readHome() {
-  $('#app').innerHTML = `<h1>อ่านเนื้อหา</h1><p class="muted small">ชีทสรุปจัดทำ 17 ธ.ค. 2569 · 🔴 ต้องจำแม่น · 🟠 ควรรู้ · 🟢 อ่านผ่าน</p>
-    ${grouped(readSheets(), (s) => {
+function readHome(cf) {
+  if (cf && !SHEETS.some((s) => s.course === cf)) cf = null;
+  $('#app').innerHTML = `${cf ? backbar('อ่าน', 'course/' + cf, esc(cinfo(cf).code + ' ' + cinfo(cf).name)) : '<h1>อ่านเนื้อหา</h1>'}<p class="muted small">🔴 ต้องจำแม่น · 🟠 ควรรู้ · 🟢 อ่านผ่าน</p>
+    ${grouped(readSheets().filter((s) => !cf || s.course === cf), (s) => {
       if (!s.allowed) return lockedRow(s);
       const done = Object.keys(S.read).filter((k) => k.startsWith(s.sheet + ':')).length;
       return `<button class="topic" data-go="read/${s.sheet}"><span style="flex:1"><b>${lab(s)}</b>
         <div class="meta">${done ? 'อ่านแล้ว ' + done + ' หัวข้อ' : 'ยังไม่ได้อ่าน'}${s.ids.length ? ' · ข้อสอบ ' + s.ids.length + ' ข้อ' : ''}</div></span><span>›</span></button>`;
     })}
-    ${SHEETS.filter((x) => x.course === 'exam-b' && x.sheet !== 'plan').every((x) => x.allowed) ? `<button class="btn block" data-pdf="all.pdf">⬇︎ ดาวน์โหลด PDF ชีทรวมเล่ม</button>` : ''}`;
+    ${(!cf || cf === 'exam-b') && SHEETS.filter((x) => x.course === 'exam-b' && x.sheet !== 'plan').every((x) => x.allowed) ? `<button class="btn block" data-pdf="all.pdf">ดาวน์โหลด PDF ชีทรวมเล่ม</button>` : ''}`;
   bindPdf();
 }
 function readToc(sh, d) {
   const n = d.sections.length;
-  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a></div>
+  $('#app').innerHTML = `<div class="crumb"><a href="#readc/${sh.course}">อ่าน · ${esc(cinfo(sh.course).code || courseName(sh.course))}</a></div>
     ${d.css ? `<style>${d.css}</style>` : ''}<article class="reader">${d.intro}</article>
-    ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">✍️ ฝึกข้อสอบชุดนี้ (${sh.ids.length} ข้อ)</button>
+    ${sh.ids.length ? `<div class="row" style="margin:12px 0"><button class="btn acc" id="prac" style="flex:1">ฝึกข้อสอบชุดนี้ (${sh.ids.length} ข้อ)</button>
       ${sh.course === 'exam-b' ? `<button class="btn" data-pdf="sheet-${sh.sheet}.pdf">PDF</button>` : ''}</div>` : sh.course !== 'exam-b' ? '' :
-      `<div class="row" style="margin:12px 0"><button class="btn block" data-pdf="sheet-${sh.sheet}.pdf">⬇︎ PDF</button></div>`}
-    ${d.pdf || (d.cards && d.cards.length) ? `<div class="row" style="margin:0 0 12px">${d.cards && d.cards.length ? `<button class="btn" style="flex:1" data-go="cards/${sh.sheet}">🃏 แฟลชการ์ด (${d.cards.length})</button>` : ''}${d.pdf && sh.course !== 'exam-b' ? `<button class="btn" style="flex:1" data-pdf="${esc(d.pdf)}">📄 ชีท PDF</button>` : ''}</div>` : ''}
+      `<div class="row" style="margin:12px 0"><button class="btn block" data-pdf="sheet-${sh.sheet}.pdf">PDF</button></div>`}
+    ${d.pdf || (d.cards && d.cards.length) ? `<div class="row" style="margin:0 0 12px">${d.cards && d.cards.length ? `<button class="btn" style="flex:1" data-go="cards/${sh.sheet}">แฟลชการ์ด (${d.cards.length})</button>` : ''}${d.pdf && sh.course !== 'exam-b' ? `<button class="btn" style="flex:1" data-pdf="${esc(d.pdf)}">ชีท PDF</button>` : ''}</div>` : ''}
     <h2>สารบัญ</h2>
     ${d.sections.map((s, i) => `<button class="topic toc" data-go="read/${sh.sheet}/${i}"><span style="flex:1">
       <span class="tnum">${esc(s.num || i + 1)}</span> ${esc(stripTitle(s.title))} <span class="small">${badges(s.title)}</span>
@@ -289,21 +436,21 @@ function readSection(sh, d, i) {
   const base = stripTitle(s.title);
   const match = [...(sh.topics ? sh.topics.keys() : [])].find((t) => t === base || base.startsWith(t) || t.startsWith(base));
   const last = i === d.sections.length - 1;
-  $('#app').innerHTML = `<div class="crumb"><a href="#read">อ่านเนื้อหา</a> › <a href="#read/${sh.sheet}">${short(sh)}</a></div>
-    ${d.css ? `<style>${d.css}</style>` : ''}${/class="red"/.test(s.html) ? `<button class="btn block" id="hide" style="margin-bottom:10px">🙈 ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)</button>` : ''}
+  $('#app').innerHTML = `<div class="crumb"><a href="#readc/${sh.course}">อ่าน · ${esc(cinfo(sh.course).code || courseName(sh.course))}</a> › <a href="#read/${sh.sheet}">${short(sh)}</a></div>
+    ${d.css ? `<style>${d.css}</style>` : ''}${/class="red"/.test(s.html) ? `<button class="btn block" id="hide" style="margin-bottom:10px">ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)</button>` : ''}
     <article class="reader" id="art"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
-    ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">✍️ ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
+    ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
     <nav class="navbar"><div class="in">
       <button class="btn" ${i === 0 ? 'disabled' : `data-go="read/${sh.sheet}/${i - 1}"`}>‹ ก่อนหน้า</button>
       <button class="btn ghost" data-go="read/${sh.sheet}" style="flex:.6">สารบัญ</button>
-      ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชุดนี้</button>` : `<button class="btn pri" data-go="read">จบ ✓</button>`)
+      ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชุดนี้</button>` : `<button class="btn pri" data-go="readc/${sh.course}">จบ</button>`)
         : `<button class="btn pri" data-go="read/${sh.sheet}/${i + 1}">ถัดไป ›</button>`}
     </div></nav>`;
   if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet), match);
   if ($('#prac2')) $('#prac2').onclick = () => topicModal(String(sh.sheet));
   if ($('#hide')) $('#hide').onclick = () => {
     const on = $('#art').classList.toggle('drill');
-    $('#hide').textContent = on ? '👁 แสดงคำแดงทั้งหมด' : '🙈 ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)';
+    $('#hide').textContent = on ? 'แสดงคำแดงทั้งหมด' : 'ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)';
     document.querySelectorAll('#art b.red').forEach((b) => b.classList.remove('peek'));
   };
   $('#art').onclick = (e) => { const r = e.target.closest('b.red'); if (r && $('#art').classList.contains('drill')) r.classList.toggle('peek'); };
@@ -357,7 +504,7 @@ function cardsView(id) {
 function wrongView() {
   const ids = Object.keys(S.wrong).filter((id) => Q[id]);
   if (!ids.length) {
-    $('#app').innerHTML = `<h1>ทวนข้อที่ผิด</h1><div class="card empty">ยังไม่มีข้อที่ทำผิด 🎉<br>ข้อที่ตอบผิดจากทุกโหมดจะมารวมที่นี่</div><button class="btn block" data-go="home">กลับหน้าแรก</button>`;
+    $('#app').innerHTML = `<h1>ทวนข้อที่ผิด</h1><div class="card empty">ยังไม่มีข้อที่ทำผิด<br>ข้อที่ตอบผิดจากทุกโหมดจะมารวมที่นี่</div><button class="btn block" data-go="home">กลับหน้าแรก</button>`;
     return;
   }
   const bySheet = quizSheets().map((s) => ({ s, n: s.ids.filter((id) => S.wrong[id]).length })).filter((x) => x.n);
@@ -372,11 +519,13 @@ function wrongView() {
 }
 
 /* ---------- mock exam ---------- */
-function examSetup() {
+function examSetup(cf) {
   const st = S.settings;
-  $('#app').innerHTML = `<h1>สอบเสมือนจริง</h1>
-    <div class="card">
-      ${courses(quizSheets()).length > 1 ? `<label class="small muted">วิชา</label><select id="c" class="btn block" style="justify-content:flex-start;font-weight:400;margin-bottom:10px">${courses(quizSheets()).map((c) => `<option value="${esc(c)}" ${c === st.examC ? 'selected' : ''}>${esc(courseName(c))}</option>`).join('')}</select>` : ''}
+  if (cf && !quizSheets(cf).length) cf = null;
+  if (cf) st.examC = cf;
+  $('#app').innerHTML = `${cf ? backbar('สอบจับเวลา', 'course/' + cf, esc(cinfo(cf).code + ' ' + cinfo(cf).name)) : '<h1>สอบเสมือนจริง</h1>'}
+    <div class="card" style="margin-top:12px">
+      ${!cf && courses(quizSheets()).length > 1 ? `<label class="small muted">วิชา</label><select id="c" class="btn block" style="justify-content:flex-start;font-weight:400;margin-bottom:10px">${courses(quizSheets()).map((c) => `<option value="${esc(c)}" ${c === st.examC ? 'selected' : ''}>${esc(courseName(c))}</option>`).join('')}</select>` : ''}
       <p class="small muted" style="margin-top:0">สุ่มข้อจากทุกชุดตามสัดส่วนจำนวนข้อของแต่ละชุด ทำได้ทุกข้อแล้วกดส่ง จึงจะเห็นคะแนนและเฉลย หมดเวลาระบบส่งให้เอง</p>
       <label class="small muted">จำนวนข้อ</label>
       <select id="n" class="btn block" style="justify-content:flex-start;font-weight:400">${[20, 50, 100, 150].map((n) => `<option value="${n}" ${n === st.examN ? 'selected' : ''}>${n} ข้อ</option>`).join('')}</select>
@@ -388,7 +537,7 @@ function examSetup() {
     </div>`;
   $('#go').onclick = () => {
     st.examN = +$('#n').value; st.examMin = +$('#m').value; st.shuffle = $('#shuf').checked;
-    const c = $('#c') ? $('#c').value : courses(quizSheets())[0];
+    const c = cf || ($('#c') ? $('#c').value : courses(quizSheets())[0]);
     st.examC = c;
     const ids = stratified(st.examN, c);
     const cn = courses(quizSheets()).length > 1 ? ' · ' + courseName(c) : '';
@@ -626,7 +775,7 @@ function renderTop() {
   const u = $('#usr'); if (!u) return;
   if (!ME) { u.innerHTML = ''; return; }
   const n = (PROFILE && PROFILE.full_name) || ME.email || '?';
-  u.innerHTML = `<button class="avatar" data-go="account" aria-label="บัญชีของฉัน">${esc(n.trim().charAt(0).toUpperCase())}</button>`;
+  u.innerHTML = `<button class="avatar" data-go="account" aria-label="บัญชีของฉัน">${esc((n.trim().replace(/^[เแโใไ]/, '').charAt(0) || '?').toUpperCase())}</button>`;
 }
 function accessText(s) {
   if (isAdmin()) return 'แอดมิน เปิดได้ทุกชุด';
@@ -635,7 +784,7 @@ function accessText(s) {
   return d > 0 ? `ใช้ได้ถึง ${fmtDay(s.expires)} (เหลือ ${d} วัน)` : `หมดอายุเมื่อ ${fmtDay(s.expires)}`;
 }
 function lockedRow(s) {
-  return `<div class="topic locked"><span style="flex:1"><b>🔒 ${lab(s)}</b>
+  return `<div class="topic locked"><span style="flex:1"><b>${lab(s)}</b>
     <div class="meta">${esc(accessText(s))} · ติดต่อแอดมินเพื่อขอเปิด</div></span></div>`;
 }
 function accessSummary() {
@@ -734,9 +883,14 @@ function accountView() {
   $('#app').innerHTML = `<h1>บัญชีของฉัน</h1>
     <div class="card"><b>${esc(PROFILE.full_name || '')}</b><div class="small muted">${esc(ME.email)}${PROFILE.phone ? ' · ' + esc(PROFILE.phone) : ''}</div>
       ${isAdmin() ? '<span class="pill ok" style="margin:6px 0 0">แอดมิน</span>' : ''}</div>
-    <div class="card"><b>สิทธิ์การใช้งาน</b>
-      ${grouped(SHEETS, (s) => `<div class="spread small" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${s.allowed ? '✅' : '🔒'} ${lab(s)}</span><span class="muted" style="text-align:right">${esc(accessText(s))}</span></div>`)}
-    </div>
+    <h2 class="sec-h">สิทธิ์การใช้งาน</h2>
+    ${courses(SHEETS).map((c) => {
+      const sh = SHEETS.filter((s) => s.course === c), ok = sh.filter((s) => s.allowed), i = cinfo(c);
+      const soon = ok.filter((s) => s.expires).sort((a, b) => new Date(a.expires) - new Date(b.expires))[0];
+      const txt = isAdmin() ? 'แอดมิน เปิดได้ทุกชุด' : !ok.length ? (sh.some((s) => s.expires) ? 'หมดอายุแล้ว · ติดต่อแอดมิน' : 'ยังไม่ได้รับสิทธิ์ · ติดต่อแอดมิน')
+        : (ok.length < sh.length ? `เปิดได้ ${ok.length}/${sh.length} ชุด · ` : '') + (soon ? accessText(soon) : '');
+      return `<a class="urow${ok.length ? '' : ' locked'}" href="#course/${esc(c)}" style="text-decoration:none"><span class="x"><b>${esc(i.code && i.code !== 'ภาค ข.' ? i.code + ' ' + i.name : courseName(c))}</b><small>${esc(txt)}</small></span>${ic('chev', 20)}</a>`;
+    }).join('')}
     <button class="btn block" id="out">ออกจากระบบ</button>`;
   $('#out').onclick = async () => { await sb.auth.signOut(); location.hash = 'login'; };
 }
