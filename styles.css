@@ -412,7 +412,7 @@ a.ul{color:var(--ink);font-weight:700;text-decoration:underline;text-decoration-
 .f-note{font-size:12.5px;color:rgba(255,255,255,.5);margin-top:12px!important}
 .f-c{max-width:1180px;margin:26px auto 0;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);font-size:13px;color:rgba(255,255,255,.5)}
 /* floating contact button */
-.fab{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:15;display:flex;align-items:center;gap:8px;padding:12px 16px 12px 14px;border-radius:999px;background:#06c755;color:#fff;text-decoration:none;font-weight:700;box-shadow:0 8px 24px rgba(6,199,85,.35)}
+.fab{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:15;display:flex;align-items:center;gap:8px;padding:12px 16px 12px 14px;border:0;border-radius:999px;background:var(--pri);color:#fff;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(15,76,74,.35),0 0 0 3px var(--acc)}
 .fab[hidden]{display:none}
 @media (max-width:600px){.fab span{display:none}.fab{padding:14px}}
 #bnav{display:none!important}
@@ -426,3 +426,35 @@ body.focus #usr .outl{display:none}
 .pill.role-member{color:var(--muted)}
 .pill.role-admin{color:#fff;background:var(--ok);border-color:var(--ok)}
 .pill.role-owner{color:var(--ink);background:var(--gold);border-color:var(--gold-2)}
+
+/* กล่องข้อความถึงแอดมิน */
+.fab .badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#d64535;color:#fff;font-size:12px;line-height:22px;text-align:center;box-shadow:0 0 0 2px #fff}
+.chatbox{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:30;width:380px;max-width:calc(100vw - 32px);height:min(600px,calc(100vh - 32px));height:min(600px,calc(100dvh - 32px));display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 48px rgba(13,43,41,.28);overflow:hidden}
+.chatbox[hidden]{display:none}
+.chatbox .ah{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:var(--pri);color:#fff}
+.chatbox .ah img{width:36px;height:36px;border-radius:10px;object-fit:cover;flex:none}
+.chatbox .ah b{display:block;line-height:1.2}.chatbox .ah small{opacity:.8;font-size:12px}
+.chatbox .ah .x{background:transparent;border:0;color:#fff;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;cursor:pointer;flex:none}
+.chatbox .ah .x:last-child{margin-left:auto}
+.chatbox .ah .x:hover{background:rgba(255,255,255,.12)}
+.chatbox .am{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.chatbox .mb{max-width:86%;padding:8px 13px 6px;border-radius:16px;font-size:15px;line-height:1.6;word-wrap:break-word}
+.chatbox .mb small{display:block;font-size:11px;opacity:.7}
+.chatbox .mb .tm{text-align:right;margin-top:2px}.chatbox .mb .who{font-weight:700;opacity:.8}
+.chatbox .mb.them{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px}
+.chatbox .mb.me{align-self:flex-end;background:var(--pri);color:#fff;border-bottom-right-radius:6px}
+.chatbox .mb.sys{align-self:center;max-width:94%;background:transparent;color:var(--muted);font-size:13px;text-align:center;padding:2px 6px}
+.chatbox .mb.err{align-self:center;background:#fdecea;color:#8a1c12;font-size:14px;text-align:center}
+.chatbox .cm-empty{margin:auto;text-align:center;color:var(--muted);padding:10px}.chatbox .cm-empty b{color:var(--ink)}
+.chatbox .cm-row{position:relative;display:block;width:100%;text-align:left;font:inherit;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 40px 10px 12px;cursor:pointer;color:var(--ink)}
+.chatbox .cm-row:hover{border-color:var(--pri-2)}
+.chatbox .cm-row .t{display:flex;justify-content:space-between;gap:8px}.chatbox .cm-row .t small{color:var(--muted);font-size:12px;flex:none}
+.chatbox .cm-row .p{display:block;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatbox .cm-row.new .p{color:var(--ink);font-weight:600}
+.chatbox .cm-row i{position:absolute;right:12px;top:50%;transform:translateY(-50%);min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#d64535;color:#fff;font-size:12px;font-style:normal;line-height:22px;text-align:center}
+.chatbox form{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--line);background:var(--card)}
+.chatbox textarea{flex:1;resize:none;font:inherit;font-size:16px;line-height:1.5;max-height:120px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.chatbox textarea:focus{outline:2px solid var(--pri-2);outline-offset:0}
+.chatbox form button{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:var(--pri);color:#fff;display:grid;place-items:center;cursor:pointer}
+.chatbox form button:disabled{opacity:.5;cursor:default}
+@media (max-width:600px){.chatbox{right:0;left:0;bottom:0;width:100%;max-width:none;height:85vh;height:85dvh;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}}

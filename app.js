@@ -26,6 +26,7 @@ let ME = null, PROFILE = null, ACCESS = [];
 let STORE = 'exb.v1';
 let S = defaults();
 let timerId = null;
+const CH = { open: false, busy: false, msgs: [], inbox: [], with: null, unread: 0, sub: null };   // กล่องข้อความ สมาชิก <-> แอดมิน
 const CFG = window.EXB_CONFIG || {};
 const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
 
@@ -69,6 +70,7 @@ async function boot() {
 }
 async function enter(session) {
   ME = session ? session.user : null;
+  chStop();
   if (!ME) { PROFILE = null; ACCESS = []; SHEETS = []; DATA = { questions: [], note: '' }; Q = {}; TRIAL = null; renderTop(); return startRouting(); }
   $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อมูลสมาชิก…</p>';
   STORE = 'exb.v1.' + ME.id; S = load();
@@ -110,6 +112,7 @@ async function enter(session) {
   }
   renderTop();
   startRouting();
+  chStart();
 }
 function startRouting() {
   if (!routed) { window.addEventListener('hashchange', route); routed = true; }
@@ -220,6 +223,7 @@ const IC = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
 };
 const ic = (k, n = 22, sw = 2) => `<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 const present = () => new Set(SHEETS.map((s) => s.course));
@@ -510,7 +514,8 @@ function renderNav(name) {
   const tn = $('#tnav'), ft = $('#sfoot'), fab = $('#fab');
   const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
   if (ft) { ft.hidden = focus; if (!focus && !ft.innerHTML) ft.innerHTML = footHtml(); }
-  if (fab) fab.hidden = focus;
+  if (fab) fab.hidden = focus || CH.open;
+  if (focus && CH.open) chClose();
   document.body.classList.toggle('focus', focus);
   if (!tn) return;
   if (focus) { tn.innerHTML = ''; return; }
@@ -1308,5 +1313,127 @@ function openModal(html) {
   document.body.appendChild(bg);
 }
 function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+
+
+/* ---------- กล่องข้อความ สมาชิก <-> แอดมิน (ปุ่มมุมขวาล่าง) ---------- */
+const chTime = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const chText = (t) => esc(t).replace(/\n/g, '<br>');
+function chBadge() {
+  const fab = $('#fab'); if (!fab) return;
+  let b = fab.querySelector('.badge');
+  if (!CH.unread) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('b'); b.className = 'badge'; fab.appendChild(b); }
+  b.textContent = CH.unread > 99 ? '99+' : CH.unread;
+}
+async function chCount() {
+  if (!ME || !sb) { CH.unread = 0; return chBadge(); }
+  if (isAdmin()) {
+    const { data } = await sb.rpc('support_inbox');
+    CH.inbox = data || []; CH.unread = CH.inbox.reduce((n, x) => n + (x.unread || 0), 0);
+  } else {
+    const { count } = await sb.from('support_messages').select('id', { count: 'exact', head: true }).eq('user_id', ME.id).eq('from_admin', true).eq('seen', false);
+    CH.unread = count || 0;
+  }
+  chBadge();
+}
+function chStart() {
+  if (!sb || !ME) return;
+  chCount();
+  CH.sub = sb.channel('support-' + ME.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, (ev) => chIncoming(ev.new))
+    .subscribe();
+}
+function chStop() {
+  if (CH.sub && sb) sb.removeChannel(CH.sub);
+  CH.sub = null; CH.msgs = []; CH.inbox = []; CH.with = null; CH.unread = 0; chBadge();
+  if (CH.open) chClose();
+}
+function chIncoming(m) {
+  const who = isAdmin() ? CH.with : ME.id;
+  if (CH.open && who && m.user_id === who) {
+    if (!CH.msgs.some((x) => x.id === m.id)) CH.msgs.push(m);
+    if (m.from_admin !== isAdmin()) sb.rpc('support_mark_seen', { p_user: m.user_id });
+    chDraw();
+  } else if (m.from_admin !== isAdmin()) {
+    if (CH.open && isAdmin() && !CH.with) chCount().then(chDraw); else { CH.unread++; chBadge(); }
+  }
+}
+function chOpen() {
+  const el = $('#chat'); if (!el) return;
+  CH.open = true; el.hidden = false;
+  const fab = $('#fab'); if (fab) { fab.hidden = true; fab.setAttribute('aria-expanded', 'true'); }
+  if (!ME) { CH.with = null; return chDraw(); }
+  if (isAdmin()) { CH.with = null; chDraw(); chCount().then(chDraw); }
+  else chLoad(ME.id);
+}
+function chClose() {
+  CH.open = false;
+  const el = $('#chat'); if (el) el.hidden = true;
+  const fab = $('#fab'); if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.hidden = document.body.classList.contains('focus'); }
+}
+async function chLoad(uid) {
+  CH.with = uid; CH.msgs = []; CH.busy = true; chDraw();
+  const { data, error } = await sb.from('support_messages').select('*').eq('user_id', uid).order('created_at').limit(300);
+  CH.busy = false; CH.msgs = data || [];
+  chDraw(error && 'โหลดข้อความไม่สำเร็จ ลองใหม่อีกครั้ง');
+  await sb.rpc('support_mark_seen', { p_user: uid });
+  chCount();
+}
+function chDraw(err) {
+  const el = $('#chat'); if (!el || !CH.open) return;
+  const admin = ME && isAdmin();
+  const peer = admin && CH.with ? CH.inbox.find((x) => x.user_id === CH.with) : null;
+  const title = !admin ? 'ข้อความถึงแอดมิน' : CH.with ? esc((peer && (peer.full_name || peer.email)) || 'สมาชิก') : 'กล่องข้อความสมาชิก';
+  const sub = !admin ? 'แอดมินจะตอบกลับในกล่องนี้' : CH.with ? esc((peer && peer.email) || '') : `${CH.inbox.length} บทสนทนา`;
+  const back = admin && CH.with ? `<button class="x" type="button" id="chb" aria-label="กลับไปกล่องข้อความ">${ic('back', 22)}</button>` : `<img src="logo.jpg" alt="">`;
+  let body = '', form = '';
+  if (!ME) {
+    body = `<div class="cm-empty"><b>เข้าสู่ระบบเพื่อส่งข้อความหาแอดมิน</b><p>ถามเรื่องสมัคร เปิดวิชา ต่ออายุ หรือแจ้งข้อสอบผิดได้ในกล่องนี้ แอดมินจะตอบกลับในเว็บ</p>
+      <div class="row" style="justify-content:center"><a class="btn pri" href="#login">เข้าสู่ระบบ</a><a class="btn" href="#register">สมัครสมาชิก</a></div>
+      <p class="small">หรือทัก <a href="${LINE_URL}" target="_blank" rel="noopener">LINE ${esc(CONTACT.line)}</a></p></div>`;
+  } else if (admin && !CH.with) {
+    body = CH.inbox.length ? CH.inbox.map((x) => `<button class="cm-row${x.unread ? ' new' : ''}" type="button" data-u="${esc(x.user_id)}">
+        <span class="t"><b>${esc(x.full_name || x.email || 'สมาชิก')}</b><small>${chTime(x.last_at)}</small></span>
+        <span class="p">${x.last_from_admin ? 'คุณ: ' : ''}${esc(String(x.last_body).slice(0, 80))}</span>${x.unread ? `<i>${x.unread}</i>` : ''}</button>`).join('')
+      : '<div class="cm-empty"><p>ยังไม่มีข้อความจากสมาชิก</p></div>';
+  } else {
+    const mine = (m) => m.from_admin === !!admin;
+    body = (admin ? '' : `<div class="mb sys">ส่งข้อความถึงแอดมินได้เลย เช่น สมัคร เปิดวิชา ต่ออายุ หรือแจ้งข้อสอบผิด แอดมินจะตอบกลับในกล่องนี้</div>`)
+      + CH.msgs.map((m) => `<div class="mb ${mine(m) ? 'me' : 'them'}">${!admin && m.from_admin ? '<small class="who">แอดมิน</small>' : ''}${chText(m.body)}<small class="tm">${chTime(m.created_at)}${mine(m) && m.seen ? ' · อ่านแล้ว' : ''}</small></div>`).join('')
+      + (CH.busy ? '<div class="mb sys">กำลังโหลด…</div>' : '');
+    form = `<form id="chf"><textarea id="cht" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ…" aria-label="พิมพ์ข้อความ"></textarea>
+      <button type="submit" id="chs" aria-label="ส่ง">${ic('send', 20)}</button></form>`;
+  }
+  const keep = $('#cht') ? $('#cht').value : '';
+  el.innerHTML = `<div class="ah">${back}<div><b>${title}</b><small>${sub}</small></div>
+      <button class="x" type="button" id="chx" aria-label="ปิด">${ic('x', 22)}</button></div>
+    <div class="am" id="chm" aria-live="polite">${body}${err ? `<div class="mb err">${esc(err)}</div>` : ''}</div>${form}`;
+  $('#chx').onclick = chClose;
+  if ($('#chb')) $('#chb').onclick = () => { CH.with = null; chDraw(); chCount().then(chDraw); };
+  el.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => chLoad(b.dataset.u)));
+  el.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', chClose));
+  const ta = $('#cht');
+  if (ta) {
+    ta.value = keep;
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(min-width:600px)').matches) { e.preventDefault(); chSend(); } });
+    $('#chf').onsubmit = (e) => { e.preventDefault(); chSend(); };
+    setTimeout(() => ta.focus(), 30);
+  }
+  const box = $('#chm'); box.scrollTop = box.scrollHeight;
+}
+async function chSend() {
+  const ta = $('#cht'); const text = (ta.value || '').trim();
+  if (!text || !CH.with || $('#chs').disabled) return;
+  $('#chs').disabled = true;
+  const row = { user_id: CH.with, body: text, sender: ME.id, from_admin: isAdmin() };
+  const { data, error } = await sb.from('support_messages').insert(row).select().single();
+  if (error) { const b = $('#chs'); if (b) b.disabled = false; return chDraw('ส่งไม่สำเร็จ: ' + error.message); }
+  ta.value = '';
+  if (!CH.msgs.some((x) => x.id === data.id)) CH.msgs.push(data);
+  chDraw();
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fab')) chOpen(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CH.open) chClose(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
