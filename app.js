@@ -3,6 +3,7 @@
 const KEYS = ['ก', 'ข', 'ค', 'ง', 'จ'];
 const COURSE_NAMES = {
   'exam-b': 'ภาค ข. นักทรัพยากรบุคคล กรมสรรพสามิต',
+  nitikorn: 'ภาค ข. นิติกร กรมสรรพสามิต',
   'stou-40101': 'มสธ. 40101 ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป',
   'stou-41215': 'มสธ. 41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)',
   'stou-41216': 'มสธ. 41216 กฎหมายอาญา',
@@ -10,6 +11,8 @@ const COURSE_NAMES = {
   english: 'ภาษาอังกฤษพื้นฐาน',
 };
 const courseName = (c) => COURSE_NAMES[c] || c;
+/* plan / combined-book entries are reading-only, not counted as a sheet */
+const isPlan = (s) => s.sheet === 'plan' || /-(plan|book)$/.test(String(s.sheet));
 const PASS = 0.6;
 let DATA = { questions: [], note: '' }, Q = {}, SHEETS = [];
 let ME = null, PROFILE = null, ACCESS = [];
@@ -105,15 +108,17 @@ const quizSheets = (c) => SHEETS.filter((s) => s.ids.length && (!c || s.course =
 const sheetOf = (id) => SHEETS.find((x) => String(x.sheet) === String(id));
 function short(s) {
   if (!s) return '';
-  if (s.sheet === 'plan') return 'แผนอ่าน';
+  if (s.sheet === 'plan' || /-plan$/.test(String(s.sheet))) return 'แผนอ่าน';
+  if (/-book$/.test(String(s.sheet))) return 'รวมเล่ม';
   if (s.course === 'exam-b') return 'ชีท ' + s.sheet;
+  if (s.course === 'nitikorn') return 'ชีท ' + String(s.sheet).replace(/^nk-/, '');
   const id = String(s.sheet); const n = (id.match(/(\d+)$/) || [])[1] || '';
   if (s.course === 'law-codes') return ({ 'code-pa': 'ป.อ. 59–87', 'code-pa2': 'ป.อ. ภาคความผิด', 'code-civ': 'ป.พ.พ. ละเมิด' })[id] || id;
   if (s.course === 'english') return id === 'eng-test' ? 'อังกฤษ วัดระดับ' : 'อังกฤษ บทที่ ' + n;
   const code = s.course.split('-')[1] || s.course;
   return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
 }
-function lab(s) { if (s.sheet === 'plan') return esc(s.title); if (s.course === 'exam-b') return 'ชีท ' + esc(s.sheet) + ' · ' + esc(s.title); return esc(s.title); }
+function lab(s) { if (isPlan(s)) return esc(s.title); if (s.course === 'exam-b' || s.course === 'nitikorn') return esc(short(s)) + ' · ' + esc(s.title); return esc(s.title); }
 const courses = (list) => [...new Set(list.map((s) => s.course))];
 function grouped(list, render) {
   const cs = courses(list);
@@ -152,6 +157,7 @@ function route() {
 /* ---------- categories ---------- */
 const COURSES = {
   'exam-b': { code: 'ภาค ข.', name: 'นักทรัพยากรบุคคลปฏิบัติการ', color: 'teal', icon: 'doc' },
+  nitikorn: { code: 'ภาค ข.', name: 'นิติกรปฏิบัติการ', color: 'blue', icon: 'shield' },
   'stou-40101': { code: '40101', name: 'ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป', color: 'blue', icon: 'book' },
   'stou-41215': { code: '41215', name: 'กฎหมายแพ่ง (ละเมิด / ทรัพย์)', color: 'purple', icon: 'book' },
   'stou-41216': { code: '41216', name: 'กฎหมายอาญา', color: 'navy', icon: 'book' },
@@ -166,7 +172,7 @@ const CATS = [
   ] },
   { id: 'gov', name: 'สอบ ข้าราชการ', sub: 'กระทรวง › กรม › ตำแหน่ง', color: 'teal', icon: 'bank', cta: 'เลือกตำแหน่ง', crumb: 'สอบข้าราชการ', step: 'กระทรวง', kids: [
     { id: 'mof', name: 'กระทรวงการคลัง', color: 'teal', icon: 'bank', step: 'กรม', kids: [
-      { id: 'excise', name: 'กรมสรรพสามิต', color: 'teal', icon: 'bank', step: 'ตำแหน่ง', courses: ['exam-b'] },
+      { id: 'excise', name: 'กรมสรรพสามิต', color: 'teal', icon: 'bank', step: 'ตำแหน่ง', courses: ['exam-b', 'nitikorn'] },
     ] },
   ] },
   { id: 'basic', name: 'วิชาพื้นฐาน', sub: 'ภาษาอังกฤษ · ตัวบทกฎหมาย (ฝึกจำ)', color: 'purple', icon: 'grid', cta: 'เริ่มเลย', courses: ['english', 'law-codes'], rest: true },
@@ -212,7 +218,7 @@ function cstats(c) {
 }
 function ccard(c) {
   const i = cinfo(c), st = cstats(c), sh = SHEETS.filter((s) => s.course === c), open = sh.some((s) => s.allowed);
-  const units = sh.filter((s) => s.sheet !== 'plan').length;
+  const units = sh.filter((s) => !isPlan(s)).length;
   return `<a class="ccard g-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
     <span class="code">${esc(i.code)}</span><span class="nm">${esc(i.name)}</span>
     <span class="mt"><span>${units} ชุด${st.n ? ' · ' + st.n + ' ข้อ' : ''}${open ? '' : ' · ยังไม่ได้รับสิทธิ์'}</span><span>${st.n ? st.p + '%' : ''}</span></span>
@@ -284,7 +290,7 @@ function courseView(c) {
   walk(CATS, []);
   const up = trail ? 'cat/' + trail.map((n) => n.id).join('.') : 'home';
   const crumb = trail ? trail.map((n) => esc(n.crumb || n.name)).join(' › ') : '';
-  const canRead = sh.some((s) => s.allowed && (s.nsec || s.sheet === 'plan')), canQuiz = quizSheets(c).length > 0;
+  const canRead = sh.some((s) => s.allowed && (s.nsec || isPlan(s))), canQuiz = quizSheets(c).length > 0;
   const title = i.code && i.code !== 'ภาค ข.' ? esc(i.code + ' ' + i.name) : esc(i.name);
   $('#app').innerHTML = backbar(title, up, crumb) + `
     <section class="cream g-cream" style="margin-top:12px">
@@ -308,12 +314,12 @@ function courseView(c) {
   };
   document.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => {
     const s = sheetOf(b.dataset.u);
-    if (s.nsec || s.sheet === 'plan') go('read/' + s.sheet); else topicModal(String(s.sheet));
+    if (s.nsec || isPlan(s)) go('read/' + s.sheet); else topicModal(String(s.sheet));
   }));
 }
 function urow(s, k) {
   const id = String(s.sheet), n = (id.match(/(\d+)$/) || [])[1];
-  const tag = s.sheet === 'plan' ? 'แผน' : /-sum$/.test(id) ? 'สรุป' : s.course === 'exam-b' ? id : n || k + 1;
+  const tag = isPlan(s) ? (/-book$/.test(id) ? 'เล่ม' : 'แผน') : /-sum$/.test(id) ? 'สรุป' : s.course === 'exam-b' ? id : n || k + 1;
   if (!s.allowed) return `<div class="urow locked"><span class="n">${esc(tag)}</span><span class="x"><b>${esc(s.title)}</b><small>${esc(accessText(s))}</small></span></div>`;
   const done = s.ids.filter((x) => S.qstat[x]).length, a = accFor(s.ids);
   const meta = s.ids.length ? `${s.ids.length} ข้อ · ${a.t ? 'ถูก ' + pct(a.c, a.t) + '%' : 'ยังไม่เคยทำ'}` : (s.nsec ? s.nsec + ' หัวข้อ' : '');
@@ -392,7 +398,7 @@ const stripTitle = (t) => t.replace(/\s*[🔴🟠🟢].*$/u, '').trim();
 function badges(t) {
   return [...t.matchAll(/[🔴🟠🟢]/gu)].map((m) => m[0]).join('') ;
 }
-function readSheets() { return SHEETS.filter((s) => s.nsec || s.sheet === 'plan'); }
+function readSheets() { return SHEETS.filter((s) => s.nsec || isPlan(s)); }
 function readView(id, sec) {
   if (!id) return readHome();
   const sh = readSheets().find((x) => String(x.sheet) === id);
