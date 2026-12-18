@@ -15,6 +15,12 @@ const courseName = (c) => COURSE_NAMES[c] || c;
 /* plan / combined-book entries are reading-only, not counted as a sheet */
 const isPlan = (s) => s.sheet === 'plan' || /-(plan|book)$/.test(String(s.sheet));
 const PASS = 0.6;
+/* ช่องทางติดต่อแอดมิน และประกาศแถบบน (แก้ได้ตรงนี้) */
+const CONTACT = { line: 'benjapon08' };
+const LINE_URL = 'https://line.me/ti/p/~' + CONTACT.line;
+const ANNOUNCE = { tag: 'ใหม่', text: 'เปิดฝึก ภาค ข. นิติกรปฏิบัติการ กรมสรรพสามิต', go: 'course/nitikorn', pub: 'trial', pubText: 'ลองทำข้อสอบฟรี 20 ข้อ ไม่ต้องสมัคร' };
+const TRIAL_N = 20, TRIAL_MIN = 30;
+let TRIAL = null;
 let DATA = { questions: [], note: '' }, Q = {}, SHEETS = [];
 let ME = null, PROFILE = null, ACCESS = [];
 let STORE = 'exb.v1';
@@ -59,7 +65,7 @@ async function boot() {
 }
 async function enter(session) {
   ME = session ? session.user : null;
-  if (!ME) { PROFILE = null; ACCESS = []; SHEETS = []; DATA = { questions: [], note: '' }; Q = {}; renderTop(); return startRouting(); }
+  if (!ME) { PROFILE = null; ACCESS = []; SHEETS = []; DATA = { questions: [], note: '' }; Q = {}; TRIAL = null; renderTop(); return startRouting(); }
   $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อมูลสมาชิก…</p>';
   STORE = 'exb.v1.' + ME.id; S = load();
   try {
@@ -148,9 +154,16 @@ function route() {
   const h = location.hash.slice(1) || 'home';
   const [name, arg, arg2] = h.split('/');
   if (name === 'newpass') { renderNav('newpass'); return newPassView(); }
-  if (!ME) { renderNav('login'); return authView(name === 'register' ? 'register' : 'login'); }
+  renderAnnounce();
+  if (!ME) {
+    renderNav(name);
+    const pub = { trial: trialView, quiz, result, review, contact: contactView };
+    if (!pub[name]) return authView(name === 'register' ? 'register' : 'login');
+    if (name !== 'contact' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
+    pub[name](arg, arg2); window.scrollTo(0, 0); return;
+  }
   if (name === 'admin' && !isAdmin()) return go('home');
-  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView };
+  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView, contact: contactView, trial: () => go('exam') };
   renderNav(name);
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
@@ -193,6 +206,9 @@ const IC = {
   cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',
   bank: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  chat: '<path d="M21 12c0 4.4-4 8-9 8-1.4 0-2.7-.3-3.9-.8L3 20l1.3-3.9C3.5 14.9 3 13.5 3 12c0-4.4 4-8 9-8s9 3.6 9 8z"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
 };
@@ -211,7 +227,7 @@ function findNode(path) {
   return { node, trail };
 }
 function gcard(go, color, icon, title, sub, cta, cls = '') {
-  return `<a class="gcard g-${color} ${cls}" href="#${go}"><span class="bgic">${ic(icon, 130, 1.6)}</span><span class="icn">${ic(icon, 26)}</span>
+  return `<a class="gcard tone-${color} ${cls}" href="#${go}"><span class="bgic">${ic(icon, 130, 1.6)}</span><span class="icn">${ic(icon, 26)}</span>
     <span class="t">${title}</span><span class="s">${sub}</span><span class="cta">${cta}${ic('arrow', 20)}</span></a>`;
 }
 function cstats(c) {
@@ -223,7 +239,7 @@ function cstats(c) {
 function ccard(c) {
   const i = cinfo(c), st = cstats(c), sh = SHEETS.filter((s) => s.course === c), open = sh.some((s) => s.allowed);
   const units = sh.filter((s) => !isPlan(s)).length;
-  return `<a class="ccard g-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
+  return `<a class="ccard tone-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
     <span class="code">${esc(i.code)}</span><span class="nm">${esc(i.name)}</span>
     <span class="mt"><span>${units} ชุด${st.n ? ' · ' + st.n + ' ข้อ' : ''}${open ? '' : ' · ยังไม่ได้รับสิทธิ์'}</span><span>${st.n ? st.p + '%' : ''}</span></span>
     <span class="wbar"><i style="width:${st.p}%"></i></span></a>`;
@@ -234,7 +250,6 @@ function backbar(title, back, crumb) {
 
 /* ---------- home ---------- */
 function home() {
-  const H = S.history;
   const nWrong = Object.keys(S.wrong).length;
   const sess = S.session && !S.session.done ? S.session : null;
   const allowed = SHEETS.filter((x) => x.allowed);
@@ -244,27 +259,179 @@ function home() {
   const name = (PROFILE.full_name || '').trim().split(/\s+/)[0];
   const cats = CATS.filter((n) => allCourses(n).length);
   const big = cats.slice(0, 2), restC = cats.slice(2);
+  const nC = courses(allowed).length;
+  const ed = S.settings.examDate, dl = ed ? daysLeft(ed + 'T00:00:00') : null;
   $('#app').innerHTML = `
-    <div class="hello"><div><div class="small">ยินดีต้อนรับ</div><div class="hd">สวัสดี${name ? ' คุณ' + esc(name) : 'ครับ'}</div></div></div>
-    <section class="cream g-cream">
-      <div class="ttl">วันนี้ <span>พร้อมแค่ไหน</span></div>
-      <div class="tiles">
-        ${sess ? `<a class="tile gold" href="#quiz"><b>ทำต่อ</b><span>${esc(sess.title)}<br>ตอบแล้ว ${Object.keys(sess.answers).length}/${sess.ids.length}</span></a>`
-          : `<a class="tile gold" href="#exam"><b>สอบ</b><span>สอบจับเวลา<br>เสมือนจริง</span></a>`}
-        <div class="tile"><b>${pct(seen, all.length)}<small>%</small></b><span>ข้อที่เคยทำ<br>${seen}/${all.length} ข้อ</span></div>
-        <div class="tile"><b>${a.t ? pct(a.c, a.t) : '–'}<small>${a.t ? '%' : ''}</small></b><span>ตอบถูก<br>เฉลี่ย</span></div>
-        <a class="tile" href="#wrong"><b>${nWrong}<small> ข้อ</small></b><span>รอทวน<br>ข้อที่ผิด</span></a>
-      </div>
-      ${sess ? `<div class="row end" style="margin-top:8px"><button class="btn ghost" id="discard" style="color:#5c5136;border-color:rgba(0,0,0,.15);min-height:36px;padding:4px 12px">ทิ้งชุดที่ทำค้าง</button></div>` : ''}
-      <p class="foot">${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')} · คะแนนเก็บในเครื่องนี้</p>
+    <section class="hero3">
+      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span>
+        <span class="hmeta">สวัสดี${name ? ' คุณ' + esc(name) : ''}${ed ? ' · ' + esc(S.settings.examName || 'วันสอบ') + ' ' + fmtDay(ed + 'T00:00:00') + (dl > 0 ? ' · <b>อีก ' + dl + ' วัน</b>' : '') : ''}</span></div>
+      <h1 class="hxl">ซ้อมให้เหมือนสนามจริง <mark>ก่อนถึงวันสอบ</mark></h1>
+      <p class="lead">ข้อสอบ <b>${all.length}</b> ข้อ · <b>${nC}</b> วิชาที่เปิดได้ · เฉลยละเอียดทุกข้อ <a href="#history" class="ul">ดูประวัติคะแนน ›</a></p>
     </section>
+    <div class="split">
+      <section class="pcard">
+        <div class="pc-h"><b>ความคืบหน้าของคุณ</b><span class="small muted">เก็บในเครื่องนี้</span></div>
+        <div class="kpis">
+          <div><small>ทำแล้ว</small><b>${pct(seen, all.length)}<i>%</i></b><span>${seen}/${all.length} ข้อ</span></div>
+          <div><small>ตอบถูกเฉลี่ย</small><b>${a.t ? pct(a.c, a.t) : '–'}<i>${a.t ? '%' : ''}</i></b><span>${a.t} ครั้งที่ตอบ</span></div>
+          <div><small>รอทวน</small><b>${nWrong}<i> ข้อ</i></b><span>ข้อที่เคยผิด</span></div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          ${sess ? `<a class="btn pri lg grow" href="#quiz">ทำต่อ · ${Object.keys(sess.answers).length}/${sess.ids.length} ข้อ</a>` : `<a class="btn pri lg grow" href="#exam">${ic('clock', 20)}สอบจับเวลา</a>`}
+          <a class="btn lg grow" href="#wrong">${ic('redo', 20)}ทวนข้อผิด</a>
+        </div>
+        ${sess ? `<button class="linkbtn" id="discard">ทิ้งชุดที่ทำค้าง: ${esc(sess.title)}</button>` : ''}
+      </section>
+      ${countdownCard()}
+    </div>
     ${isAdmin() && !SHEETS.length ? `<div class="card"><b>ยังไม่มีเนื้อหาในระบบ</b><p class="small muted">ไปที่ จัดการสมาชิก › เนื้อหาและ PDF เพื่อนำเข้าไฟล์ content-pack.json</p><button class="btn pri" data-go="admin/content">นำเข้าเนื้อหา</button></div>` : ''}
     <h2 class="sec-h">เลือกหมวด</h2>
     ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
     ${restC.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta, 'short')).join('')}
-    ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}`;
+    ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}
+    ${faqBlock()}
+    ${quoteBand()}`;
+  bindFaq();
   const d = $('#discard');
   if (d) d.onclick = () => { if (confirm('ทิ้งชุดที่ทำค้างไว้?')) { S.session = null; save(); home(); } };
+  const cd = $('#cdset');
+  if (cd) cd.onclick = examDateModal;
+}
+/* exam-day countdown: date kept per user in local progress */
+function countdownCard() {
+  const ed = S.settings.examDate, nm = S.settings.examName || 'วันสอบของฉัน';
+  const d = ed ? daysLeft(ed + 'T00:00:00') : null;
+  const tip = d > 30 ? 'อ่านวันละนิด ทำวันละชุด สม่ำเสมอชนะ' : d > 7 ? 'ช่วงโค้งสุดท้าย เน้นทวนข้อที่เคยผิด' : 'สัปดาห์สุดท้าย สอบจับเวลาให้ชินมือ';
+  return `<section class="dcard"><div class="eyb">นับถอยหลังวันสอบ</div>
+    ${ed ? `<div class="dc-t">${esc(nm)}</div><div class="dc-d">${fmtDay(ed + 'T00:00:00')}</div>
+      <button class="goldbar" id="cdset"><span><b>${d > 0 ? 'อีก ' + d + ' วัน' : d === 0 ? 'วันนี้วันสอบ!' : 'ผ่านวันสอบแล้ว'}</b><small>${d > 0 ? tip : 'แตะเพื่อตั้งวันสอบครั้งถัดไป'}</small></span>${ic('pen', 18)}</button>`
+    : `<div class="dc-t">ตั้งวันสอบของคุณ</div><div class="dc-d">เห็นนับถอยหลังทุกครั้งที่เข้ามา วางแผนอ่านได้ทัน</div>
+      <button class="goldbar" id="cdset"><span><b>ตั้งวันสอบ →</b><small>ใส่ชื่อการสอบและวันที่</small></span>${ic('cal', 20)}</button>`}
+    <a class="dc-l" href="#contact">มีคำถามเรื่องการสอบ? ติดต่อแอดมิน</a></section>`;
+}
+function examDateModal() {
+  openModal(`<h2 style="margin-top:0">ตั้งวันสอบ</h2>
+    <label class="fld">ชื่อการสอบ<input id="edn" value="${esc(S.settings.examName || '')}" placeholder="เช่น สอบภาค ข. กรมสรรพสามิต"></label>
+    <label class="fld">วันที่สอบ<input id="edd" type="date" value="${esc(S.settings.examDate || '')}"></label>
+    <div class="row" style="margin-top:12px">${S.settings.examDate ? '<button class="btn ghost" id="edx" style="color:var(--bad)">ลบ</button>' : ''}<span style="flex:1"></span><button class="btn ghost" id="edc">ยกเลิก</button><button class="btn pri" id="eds">บันทึก</button></div>`);
+  $('#edc').onclick = closeModal;
+  if ($('#edx')) $('#edx').onclick = () => { delete S.settings.examDate; delete S.settings.examName; save(); closeModal(); home(); };
+  $('#eds').onclick = () => {
+    const v = $('#edd').value; if (!v) return alert('เลือกวันที่สอบก่อน');
+    S.settings.examDate = v; S.settings.examName = $('#edn').value.trim(); save(); closeModal(); home();
+  };
+}
+/* ---------- shared page blocks ---------- */
+const FAQ = [
+  ['สมัครแล้วใช้งานได้เมื่อไร', 'สมัครสมาชิกด้วยอีเมล แล้วแจ้งชื่อและอีเมลที่สมัครกับแอดมินทาง LINE เมื่อแอดมินอนุมัติ วิชาที่ได้รับสิทธิ์จะเปิดให้ทันที'],
+  ['ลองก่อนได้ไหม', `ได้ กด "ลองฟรี" ที่หน้าแรกเพื่อทำข้อสอบตัวอย่าง ${TRIAL_N} ข้อ จับเวลา ${TRIAL_MIN} นาที ไม่ต้องสมัคร ดูคะแนนและเฉลยได้ทันที`],
+  ['เป็นข้อสอบจริงหรือข้อสอบเก่าไหม', 'เป็นข้อสอบแนวที่แต่งขึ้นจากหลักสูตรและตัวบทกฎหมาย เพื่อใช้ฝึก ไม่ใช่ข้อสอบจริง ทุกข้อมีเฉลย เหตุผล และที่มาอ้างอิง'],
+  ['มีอะไรให้ใช้บ้าง', 'ชีทสรุปอ่านบนมือถือและดาวน์โหลด PDF, แฟลชการ์ด, ฝึกทีละข้อเฉลยทันที, สอบจับเวลาเสมือนจริง, ทวนข้อที่เคยผิด และประวัติคะแนน'],
+  ['ใช้มือถือกับคอมสลับกันได้ไหม', 'เข้าบัญชีเดียวกันได้ทุกเครื่อง ส่วนคะแนนและประวัติเก็บแยกในแต่ละเครื่อง ย้ายได้ด้วยปุ่มสำรองและนำเข้าข้อมูลในหน้าประวัติ'],
+  ['ติดตั้งเป็นแอปได้ไหม', 'ได้ เปิดเว็บใน Safari หรือ Chrome แล้วเลือก "เพิ่มไปยังหน้าจอโฮม" จะได้ไอคอนเหมือนแอป'],
+  ['สิทธิ์หมดอายุ หรืออยากเปิดวิชาเพิ่ม ทำอย่างไร', `ติดต่อแอดมินทาง LINE ID ${CONTACT.line} แจ้งชื่อ อีเมลที่สมัคร และวิชาที่ต้องการ`],
+  ['เจอข้อสอบหรือเฉลยที่น่าจะผิด แจ้งได้ที่ไหน', 'แจ้งแอดมินทาง LINE พร้อมบอกชื่อชีทและเลขข้อ จะตรวจกับตัวบทและแก้ให้'],
+];
+function faqBlock(n) {
+  const list = n ? FAQ.slice(0, n) : FAQ;
+  return `<section class="faq"><h2 class="sec-c"><i></i>คำถามที่พบบ่อย</h2><div class="faq-l">${list.map(([q, a]) =>
+    `<details><summary>${esc(q)}${ic('chev', 20)}</summary><p>${esc(a)}</p></details>`).join('')}</div></section>`;
+}
+function bindFaq() {}
+function quoteBand() {
+  return `<section class="band"><div class="bq">“</div><p class="bt">ไม่ต้องอ่านทั้งหมดในวันเดียว<br><span>ขอแค่ซ้อมทุกวันจนถึงวันสอบ</span></p>
+    <p class="bs">ชีทสรุปและข้อสอบแนวช่วยได้เท่าที่คุณลงมือทำ ตั้งวันสอบ แบ่งอ่านทีละชีท แล้วฝึกข้อสอบให้ครบทุกชุด</p>
+    <a class="btn acc" href="${ME ? '#exam' : '#trial'}">${ME ? 'เริ่มสอบจับเวลา' : 'ลองทำข้อสอบฟรี'} ${ic('arrow', 18)}</a></section>`;
+}
+function lineBtn(label) {
+  return `<a class="btn line" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 20)}${label || 'แอดไลน์แอดมิน'}</a>`;
+}
+function contactView() {
+  const who = ME ? `ชื่อ: ${(PROFILE && PROFILE.full_name) || '-'}\nอีเมลที่สมัคร: ${ME.email}\nเรื่อง: ` : 'สวัสดีครับ/ค่ะ สนใจสมัครห้องฝึกข้อสอบ\nชื่อ: \nอีเมล: \nวิชาที่สนใจ: ';
+  $('#app').innerHTML = `
+    <section class="hero3 sm"><span class="tag2"><b>ติดต่อ</b><span>แอดมิน</span></span>
+      <h1 class="hxl">มีคำถาม? <mark>ทักแอดมินได้เลย</mark></h1>
+      <p class="lead">สมัครสมาชิก ขอเปิดวิชา ต่ออายุสิทธิ์ หรือแจ้งข้อสอบที่น่าจะผิด</p></section>
+    <div class="split">
+      <section class="pcard">
+        <div class="lineid"><span class="lg-ic">${ic('chat', 30)}</span><div><small>LINE ID</small><b>${esc(CONTACT.line)}</b></div></div>
+        <div class="row" style="margin-top:14px">${lineBtn('เปิด LINE / เพิ่มเพื่อน')}<button class="btn" id="cpid">${ic('copy', 18)}คัดลอก ID</button></div>
+        <p class="small muted" style="margin:12px 0 0">ถ้าปุ่มเปิด LINE ไม่ทำงาน ให้คัดลอก ID แล้วค้นหาในแอป LINE เมนูเพิ่มเพื่อน › ค้นหา › ID</p>
+      </section>
+      <section class="pcard">
+        <b>ข้อความตัวอย่าง (คัดลอกไปส่งได้เลย)</b>
+        <pre class="tmpl" id="tmpl">${esc(who)}</pre>
+        <button class="btn block" id="cpmsg">${ic('copy', 18)}คัดลอกข้อความ</button>
+      </section>
+    </div>
+    <h2 class="sec-h">ติดต่อเรื่องอะไรได้บ้าง</h2>
+    <div class="cards4">
+      ${[['user', 'สมัคร / ขออนุมัติ', 'สมัครในเว็บแล้วแจ้งชื่อและอีเมล'], ['book', 'ขอเปิดวิชาเพิ่ม', 'บอกรหัสหรือชื่อวิชาที่ต้องการ'], ['clock', 'ต่ออายุสิทธิ์', 'สิทธิ์ใกล้หมดหรือหมดแล้ว'], ['doc', 'แจ้งข้อสอบผิด', 'บอกชื่อชีทและเลขข้อ']]
+        .map(([k, t, d]) => `<div class="mini">${ic(k, 22)}<b>${t}</b><span>${d}</span></div>`).join('')}
+    </div>
+    ${faqBlock()}`;
+  const cp = (t, b) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { const o = b.innerHTML; b.textContent = 'คัดลอกแล้ว ✓'; setTimeout(() => (b.innerHTML = o), 1500); }).catch(() => prompt('คัดลอกข้อความนี้', t));
+  $('#cpid').onclick = (e) => cp(CONTACT.line, e.currentTarget);
+  $('#cpmsg').onclick = (e) => cp($('#tmpl').textContent, e.currentTarget);
+}
+/* ---------- free trial (no account) ---------- */
+async function loadTrial() {
+  const r = await fetch('trial.json', { cache: 'no-cache' });
+  const t = await r.json();
+  TRIAL = t; STORE = 'exb.trial'; S = load(); Q = {};
+  DATA = { questions: t.questions, note: t.note || '' };
+  t.questions.forEach((q) => { q.sheet = String(q.sheet); Q[q.id] = q; });
+  SHEETS = t.sheets.map((x) => ({ sheet: String(x.sheet), title: x.title, course: 'exam-b', allowed: true, ids: t.questions.filter((q) => q.sheet === String(x.sheet)).map((q) => q.id), topics: new Map() }));
+}
+function trialView() {
+  const sess = S.session && !S.session.done ? S.session : null;
+  $('#app').innerHTML = `
+    <section class="hero3 sm"><span class="tag2"><b>ลองฟรี</b><span>ไม่ต้องสมัคร</span></span>
+      <h1 class="hxl">ลองสอบ ${TRIAL_N} ข้อ <mark>จับเวลา ${TRIAL_MIN} นาที</mark></h1>
+      <p class="lead">ข้อสอบแนวภาค ข. นักทรัพยากรบุคคล กรมสรรพสามิต สุ่มจากทุกชีท ส่งแล้วเห็นคะแนนแยกชีทพร้อมเฉลยทุกข้อ</p></section>
+    <div class="split">
+      <section class="pcard">
+        <div class="kpis">
+          <div><small>จำนวน</small><b>${TRIAL_N}<i> ข้อ</i></b><span>สุ่มจาก ${TRIAL.sheets.length} ชีท</span></div>
+          <div><small>เวลา</small><b>${TRIAL_MIN}<i> นาที</i></b><span>หมดเวลาส่งอัตโนมัติ</span></div>
+          <div><small>เกณฑ์</small><b>60<i>%</i></b><span>ผ่าน = ${Math.ceil(TRIAL_N * PASS)} ข้อ</span></div>
+        </div>
+        <button class="btn pri lg block" id="go" style="margin-top:14px">${sess ? 'ทำต่อจากที่ค้างไว้' : 'เริ่มลองสอบ'} ${ic('arrow', 18)}</button>
+        <p class="small muted" style="text-align:center;margin:10px 0 0">ไม่ต้องจ่ายเงิน ไม่ต้องสมัคร · คะแนนเก็บในเครื่องนี้</p>
+      </section>
+      <section class="dcard"><div class="eyb">ชอบแล้วไปต่อ</div><div class="dc-t">สมัครสมาชิกเพื่อเปิดทุกชุด</div>
+        <div class="dc-d">ชีทสรุปทุกบท ข้อสอบทุกชุด สอบจับเวลาเต็มรูปแบบ และทวนข้อผิด</div>
+        <a class="goldbar" href="#register"><span><b>สมัครสมาชิก →</b><small>แล้วแจ้งแอดมินทาง LINE เพื่ออนุมัติ</small></span>${ic('user', 20)}</a>
+        <a class="dc-l" href="#contact">ติดต่อแอดมิน (LINE ${esc(CONTACT.line)})</a></section>
+    </div>
+    ${faqBlock(4)}`;
+  $('#go').onclick = () => {
+    if (sess) return go('quiz');
+    const by = {}; TRIAL.questions.forEach((q) => (by[q.sheet] = by[q.sheet] || []).push(q.id));
+    const ids = shuffle(Object.values(by).flatMap((l) => shuffle(l)).slice(0, TRIAL_N));
+    S.settings.shuffle = true;
+    startSession('trial', `ลองฟรี ${ids.length} ข้อ`, ids, { instant: false, minutes: TRIAL_MIN });
+  };
+}
+/* one sample question on the landing page */
+function sampleCard() {
+  return `<section class="pcard sample" id="sample"><b class="hd">ลองทำข้อนี้ดู</b><div class="small muted">ตัวอย่างจากข้อสอบแนวภาค ข. · ไม่นับคะแนน</div><div id="sq"><p class="loading" style="padding:16px 0">กำลังโหลด…</p></div>
+    <a class="btn pri lg block" href="#trial">ลองฟรี ${TRIAL_N} ข้อ <small style="font-weight:500;opacity:.8">· ${TRIAL_MIN} นาที</small></a>
+    <p class="small muted" style="text-align:center;margin:8px 0 0">ไม่ต้องสมัคร ไม่ต้องจ่ายเงิน · ทำแล้วรู้คะแนนทันที</p></section>`;
+}
+async function bindSample() {
+  const box = $('#sq'); if (!box) return;
+  try { if (!TRIAL) await loadTrial(); } catch (e) { box.innerHTML = ''; return; }
+  if (!$('#sq')) return;
+  const q = TRIAL.questions[Math.floor(Math.random() * TRIAL.questions.length)];
+  const ks = KEYS.filter((k) => k in q.choices);
+  const draw = (picked) => {
+    $('#sq').innerHTML = `<div class="qtext" style="font-size:16.5px;margin:10px 0">${fmt(q.question)}</div>
+      <div class="choices two">${ks.map((k, j) => `<button class="choice ${picked ? (k === q.answer ? 'right' : k === picked ? 'wrong' : '') : ''}" data-k="${k}" ${picked ? 'disabled' : ''}><span class="k">${KEYS[j]}</span><span>${fmt(q.choices[k])}</span></button>`).join('')}</div>
+      ${picked ? explainHtml(q, ks, picked) : ''}`;
+    if (!picked) document.querySelectorAll('#sq .choice').forEach((b) => (b.onclick = () => draw(b.dataset.k)));
+  };
+  draw(null);
 }
 function catSub(n) {
   if (n.id === 'stou') { const k = (n.kids || []).filter((x) => allCourses(x).length); return k.map((x) => x.name).join(' · ') + ' · ' + allCourses(n).length + ' วิชา'; }
@@ -297,13 +464,13 @@ function courseView(c) {
   const canRead = sh.some((s) => s.allowed && (s.nsec || isPlan(s))), canQuiz = quizSheets(c).length > 0;
   const title = i.code && i.code !== 'ภาค ข.' ? esc(i.code + ' ' + i.name) : esc(i.name);
   $('#app').innerHTML = backbar(title, up, crumb) + `
-    <section class="cream g-cream" style="margin-top:12px">
+    <section class="cream" style="margin-top:12px">
       <div class="tiles t3">
         <div class="tile"><b>${st.p}<small>%</small></b><span>ทำแล้ว</span></div>
         <div class="tile"><b>${st.acc === null ? '–' : st.acc}<small>${st.acc === null ? '' : '%'}</small></b><span>ตอบถูก</span></div>
         <button class="tile gold" id="cw"><b>${st.wrong}</b><span>รอทวน</span></button>
       </div></section>
-    ${sh.every((s) => !s.allowed) ? `<div class="card" style="margin-top:12px"><b>ยังไม่ได้รับสิทธิ์วิชานี้</b><div class="small muted">ติดต่อแอดมินเพื่อขอเปิด</div></div>` : `
+    ${sh.every((s) => !s.allowed) ? `<div class="card" style="margin-top:12px"><b>ยังไม่ได้รับสิทธิ์วิชานี้</b><div class="small muted">ติดต่อแอดมินเพื่อขอเปิด</div><div class="row" style="margin-top:10px">${lineBtn('ขอเปิดวิชานี้ทาง LINE')}</div></div>` : `
     <div class="cards2" style="margin-top:14px">
       ${canRead ? gcard('readc/' + c, 'teal', 'book', 'อ่าน', 'ชีทสรุป · PDF · แฟลชการ์ด', 'เปิดชีท') : ''}
       ${canQuiz ? gcard('topics/' + c, 'purple', 'pen', 'ฝึก', 'เลือกชุด เฉลยทันทีทีละข้อ', 'เลือกชุด') : ''}
@@ -330,13 +497,36 @@ function urow(s, k) {
   return `<button class="urow" data-u="${esc(id)}"><span class="n">${esc(tag)}</span><span class="x"><b>${esc(s.title)}</b><small>${meta}</small>${s.ids.length ? `<div class="bar"><i style="width:${pct(done, s.ids.length)}%"></i></div>` : ''}</span>${ic('chev', 20)}</button>`;
 }
 function renderNav(name) {
-  const nav = $('#bnav'); if (!nav) return;
-  const hide = !ME || ['quiz', 'cards', 'newpass', 'login', 'register'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
-  nav.hidden = hide;
-  if (hide) return;
-  const cur = { wrong: 'wrong', history: 'history', account: 'account', admin: 'account' }[name] || 'home';
-  nav.innerHTML = [['home', 'home', 'หน้าแรก'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['account', 'user', 'บัญชี']]
-    .map(([h, k, l]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${ic(k, 24)}<span>${l}</span></a>`).join('');
+  const nav = $('#bnav'); if (nav) nav.hidden = true;
+  const tn = $('#tnav'), ft = $('#sfoot'), fab = $('#fab');
+  const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
+  if (ft) { ft.hidden = focus; if (!focus && !ft.innerHTML) ft.innerHTML = footHtml(); }
+  if (fab) fab.hidden = focus;
+  document.body.classList.toggle('focus', focus);
+  if (!tn) return;
+  if (focus) { tn.innerHTML = ''; return; }
+  const items = ME ? [['home', 'home', 'หน้าแรก'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['contact', 'chat', 'ติดต่อแอดมิน'], ['account', 'user', 'บัญชี']]
+    : [['login', 'home', 'หน้าแรก'], ['trial', 'pen', 'ลองฟรี'], ['register', 'user', 'สมัครสมาชิก'], ['contact', 'chat', 'ติดต่อแอดมิน']];
+  const cur = ME ? ({ wrong: 'wrong', history: 'history', account: 'account', admin: 'account', contact: 'contact' }[name] || 'home')
+    : ({ trial: 'trial', register: 'register', contact: 'contact', result: 'trial', review: 'trial' }[name] || 'login');
+  tn.innerHTML = items.map(([h, k, l]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${ic(k, 18)}<span>${l}</span></a>`).join('');
+}
+function renderAnnounce() {
+  const el = $('#announce'); if (!el) return;
+  const h = location.hash.slice(1).split('/')[0];
+  if (['quiz', 'cards'].includes(h) || !ANNOUNCE.text) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = ME ? `<a href="#${ANNOUNCE.go}"><b>${esc(ANNOUNCE.tag)}</b>${esc(ANNOUNCE.text)} ›</a>` : `<a href="#${ANNOUNCE.pub}"><b>ฟรี</b>${esc(ANNOUNCE.pubText)} ›</a>`;
+}
+function footHtml() {
+  return `<div class="f-in">
+    <div class="f-b"><div class="sb"><span class="logo sm" aria-hidden="true">ข</span><b>ห้องฝึก<em>ข้อสอบ</em></b></div>
+      <p>ชีทสรุปอ่านแทนต้นฉบับ ข้อสอบแนวพร้อมเฉลยทุกข้อ และสอบจับเวลาเสมือนจริง สำหรับสอบภาค ข. และวิชา มสธ.</p></div>
+    <div><h4>เมนู</h4><a href="#home">หน้าแรก</a><a href="#trial">ลองฟรี ${TRIAL_N} ข้อ</a><a href="#exam">สอบจับเวลา</a><a href="#wrong">ทวนข้อผิด</a><a href="#history">ประวัติคะแนน</a></div>
+    <div><h4>ช่วยเหลือ</h4><a href="#contact">ติดต่อแอดมิน</a><a href="#register">สมัครสมาชิก</a><a href="#login">เข้าสู่ระบบ</a><a href="#account">สิทธิ์การใช้งาน</a></div>
+    <div><h4>ติดต่อเรา</h4><div class="chips"><a class="chip" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 16)}LINE: ${esc(CONTACT.line)}</a></div>
+      <p class="f-note">ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง</p></div>
+  </div><div class="f-c">© ${new Date().getFullYear() + 543} ห้องฝึกข้อสอบ</div>`;
 }
 
 /* ---------- topic practice ---------- */
@@ -713,6 +903,7 @@ function result() {
   const isExam = ss.mode === 'exam';
   $('#app').innerHTML = `
     <div class="card score">
+      ${p >= PASS * 100 && h.total >= 5 ? '<div class="stamp" aria-label="ผ่านเกณฑ์">ผ่าน</div>' : ''}
       <div class="muted small">${esc(ss.title)}</div>
       <div class="big">${h.score}<span class="muted" style="font-size:24px">/${h.total}</span></div>
       <div class="pct">${p}% · ใช้เวลา ${fmtTime(h.dur)}</div>
@@ -728,7 +919,11 @@ function result() {
       <button class="btn pri" data-go="review/wrong" style="flex:1">ดูข้อที่ผิด (${h.total - h.score})</button>
       <button class="btn" data-go="review/all" style="flex:1">ดูเฉลยทุกข้อ</button>
     </div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost block" data-go="home">กลับหน้าแรก</button></div>`;
+    ${ss.mode === 'trial' ? `<section class="dcard" style="margin-top:14px"><div class="eyb">ชอบแบบนี้ไหม</div><div class="dc-t">สมัครสมาชิกเพื่อเปิดข้อสอบทุกชุด</div>
+      <div class="dc-d">ชีทสรุปทุกบท ข้อสอบทุกชุด สอบจับเวลาเต็มรูปแบบ และระบบทวนข้อผิด</div>
+      <a class="goldbar" href="#register"><span><b>สมัครสมาชิก →</b><small>แล้วแจ้งแอดมินทาง LINE ${esc(CONTACT.line)}</small></span>${ic('user', 20)}</a>
+      <div class="row" style="margin-top:10px">${lineBtn()}</div></section>` : ''}
+    <div class="row" style="margin-top:8px"><button class="btn ghost block" data-go="${ss.mode === 'trial' ? 'trial' : 'home'}">${ss.mode === 'trial' ? 'กลับหน้าลองฟรี' : 'กลับหน้าแรก'}</button></div>`;
 }
 function review(filter) {
   const ss = S.last;
@@ -753,7 +948,7 @@ function review(filter) {
 /* ---------- history ---------- */
 function history() {
   const H = S.history;
-  const label = { exam: 'สอบเสมือน', topic: 'ฝึกหัวข้อ', wrong: 'ทวนข้อผิด' };
+  const label = { exam: 'สอบเสมือน', topic: 'ฝึกหัวข้อ', wrong: 'ทวนข้อผิด', trial: 'ลองฟรี' };
   $('#app').innerHTML = `<h1>ประวัติคะแนน</h1>
     <div class="card"><b>ความแม่นสะสมแยกตามชีท</b>
       <table><tr><th>ชีท</th><th class="num">ทำแล้ว</th><th class="num">ถูก</th></tr>
@@ -783,7 +978,7 @@ function history() {
 /* ---------- membership ---------- */
 function renderTop() {
   const u = $('#usr'); if (!u) return;
-  if (!ME) { u.innerHTML = ''; return; }
+  if (!ME) { u.innerHTML = '<a class="btn outl" href="#login">เข้าสู่ระบบ</a>'; return; }
   const n = (PROFILE && PROFILE.full_name) || ME.email || '?';
   u.innerHTML = `<button class="avatar" data-go="account" aria-label="บัญชีของฉัน">${esc((n.trim().replace(/^[เแโใไ]/, '').charAt(0) || '?').toUpperCase())}</button>`;
 }
@@ -811,7 +1006,7 @@ function pendingView() {
     <div class="card"><b>เนื้อหาในระบบ</b>
       ${grouped(SHEETS, (s) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${lab(s)}</span><span class="muted">${s.qcount ? s.qcount + ' ข้อ' : ''}</span></div>`) || '<p class="muted small">ยังไม่มีเนื้อหา</p>'}
     </div>
-    <button class="btn block" onclick="location.reload()">ตรวจสถานะอีกครั้ง</button>`;
+    <div class="row">${lineBtn('แจ้งแอดมินทาง LINE')}<a class="btn" href="#contact">ดูวิธีติดต่อ</a><button class="btn" onclick="location.reload()">ตรวจสถานะอีกครั้ง</button></div>`;
 }
 function bindPdf() {
   document.querySelectorAll('[data-pdf]').forEach((b) => (b.onclick = async () => {
@@ -826,9 +1021,15 @@ function bindPdf() {
 /* ---------- auth screens ---------- */
 function authView(mode) {
   $('#app').innerHTML = `
-    <section class="card hero"><h1>ฝึกภาค ข. นักทรัพยากรบุคคล</h1>
-      <div class="small">อ่านชีทสรุป ฝึกข้อสอบแนวพร้อมเฉลย สอบเสมือนจริงจับเวลา สำหรับสมาชิกที่ได้รับอนุมัติ</div></section>
-    <div class="card">
+    <section class="hero3">
+      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span><span class="hmeta">ภาค ข. กรมสรรพสามิต · สำนักงานอัยการสูงสุด · มสธ. นิติศาสตร์</span></div>
+      <h1 class="hxl">ซ้อมให้เหมือนสนามจริง <mark>ก่อนถึงวันสอบ</mark></h1>
+      <p class="lead">ชีทสรุป + ข้อสอบแนวพร้อมเฉลยทุกข้อ + สอบจับเวลา <a class="ul" href="#trial">ลองฟรี ${TRIAL_N} ข้อ ›</a></p>
+    </section>
+    <div class="split">
+      <div class="col">
+        ${sampleCard()}
+    <div class="card authc" id="auth">
       <div class="row tabs"><button class="btn ${mode === 'login' ? 'pri' : 'ghost'}" data-go="login" style="flex:1">เข้าสู่ระบบ</button><button class="btn ${mode === 'register' ? 'pri' : 'ghost'}" data-go="register" style="flex:1">สมัครสมาชิก</button></div>
       <form id="f" autocomplete="on">
         ${mode === 'register' ? `<label class="fld">ชื่อ-นามสกุล<input name="full_name" required autocomplete="name"></label>
@@ -839,7 +1040,27 @@ function authView(mode) {
         <button class="btn acc block" type="submit">${mode === 'register' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</button>
       </form>
       ${mode === 'login' ? '<p class="small" style="text-align:center"><a href="#" id="forgot">ลืมรหัสผ่าน</a></p>' : '<p class="small muted">สมัครแล้วรอแอดมินอนุมัติก่อนจึงจะเปิดเนื้อหาได้</p>'}
-    </div>`;
+    </div>
+      </div>
+      <div class="col">
+        <section class="feat">
+          <div class="feat-h"><span class="pilly">ห้องฝึกข้อสอบ</span><div class="big-t">ภาค ข.</div><p>ชีทสรุป ข้อสอบแนว และสอบจับเวลา ครบในที่เดียว ใช้ได้ทั้งมือถือและคอม</p></div>
+          <div class="feat-b"><h3>ได้อะไรบ้าง</h3>
+            <ol class="nlist">
+              <li><i>1</i><div><b>ชีทสรุปอ่านแทนต้นฉบับ</b><span>อ่านบนมือถือ มีแฟลชการ์ดและ PDF</span></div></li>
+              <li><i>2</i><div><b>ฝึกทีละข้อ เฉลยทันที</b><span>ทุกข้อมีเหตุผลและที่มาอ้างอิง</span></div></li>
+              <li><i>3</i><div><b>สอบจับเวลาเสมือนจริง</b><span>สุ่มข้อจากทุกชุด รู้ผลแยกรายชีท</span></div></li>
+              <li><i>4</i><div><b>ทวนข้อที่เคยผิด</b><span>ระบบเก็บข้อผิดไว้ให้ทวนจนแม่น</span></div></li>
+            </ol>
+            <div class="kpis sm"><div><small>เฉลย</small><b>ทุก<i> ข้อ</i></b></div><div><small>สอบ</small><b>จับ<i>เวลา</i></b></div><div><small>ใช้ได้</small><b>ทุก<i>เครื่อง</i></b></div></div>
+            <div class="row" style="margin-top:14px">${lineBtn('สอบถามแอดมิน')}<a class="btn" href="#contact">วิธีสมัคร</a></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    ${faqBlock()}
+    ${quoteBand()}`;
+  bindSample();
   const msg = (t, bad) => { $('#msg').textContent = t; $('#msg').className = 'small ' + (bad ? 'fail' : 'pass'); };
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
@@ -901,6 +1122,7 @@ function accountView() {
         : (ok.length < sh.length ? `เปิดได้ ${ok.length}/${sh.length} ชุด · ` : '') + (soon ? accessText(soon) : '');
       return `<a class="urow${ok.length ? '' : ' locked'}" href="#course/${esc(c)}" style="text-decoration:none"><span class="x"><b>${esc(i.code && i.code !== 'ภาค ข.' ? i.code + ' ' + i.name : courseName(c))}</b><small>${esc(txt)}</small></span>${ic('chev', 20)}</a>`;
     }).join('')}
+    <div class="card"><b>ต้องการต่ออายุหรือเปิดวิชาเพิ่ม?</b><div class="small muted" style="margin-bottom:10px">ติดต่อแอดมินทาง LINE ID ${esc(CONTACT.line)}</div><div class="row">${lineBtn()}<a class="btn" href="#contact">หน้าติดต่อ</a></div></div>
     <button class="btn block" id="out">ออกจากระบบ</button>`;
   $('#out').onclick = async () => { await sb.auth.signOut(); location.hash = 'login'; };
 }
