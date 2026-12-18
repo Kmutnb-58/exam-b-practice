@@ -4,6 +4,7 @@ const KEYS = ['ก', 'ข', 'ค', 'ง', 'จ'];
 const COURSE_NAMES = {
   'exam-b': 'ภาค ข. นักทรัพยากรบุคคล กรมสรรพสามิต',
   nitikorn: 'ภาค ข. นิติกร กรมสรรพสามิต',
+  oag: 'ภาค ข. นิติกร สำนักงานอัยการสูงสุด',
   'stou-40101': 'มสธ. 40101 ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป',
   'stou-41215': 'มสธ. 41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)',
   'stou-41216': 'มสธ. 41216 กฎหมายอาญา',
@@ -118,13 +119,14 @@ function short(s) {
   if (/-book$/.test(String(s.sheet))) return 'รวมเล่ม';
   if (s.course === 'exam-b') return 'ชีท ' + s.sheet;
   if (s.course === 'nitikorn') return 'ชีท ' + String(s.sheet).replace(/^nk-/, '');
+  if (s.course === 'oag') return 'ชีท ' + String(s.sheet).replace(/^ag-/, '');
   const id = String(s.sheet); const n = (id.match(/(\d+)$/) || [])[1] || '';
   if (s.course === 'law-codes') return ({ 'code-pa': 'ป.อ. 59–87', 'code-pa2': 'ป.อ. ภาคความผิด', 'code-civ': 'ป.พ.พ. ละเมิด' })[id] || id;
   if (s.course === 'english') return id === 'eng-test' ? 'อังกฤษ วัดระดับ' : 'อังกฤษ บทที่ ' + n;
   const code = s.course.split('-')[1] || s.course;
   return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
 }
-function lab(s) { if (isPlan(s)) return esc(s.title); if (s.course === 'exam-b' || s.course === 'nitikorn') return esc(short(s)) + ' · ' + esc(s.title); return esc(s.title); }
+function lab(s) { if (isPlan(s)) return esc(s.title); if (s.course === 'exam-b' || s.course === 'nitikorn' || s.course === 'oag') return esc(short(s)) + ' · ' + esc(s.title); return esc(s.title); }
 const courses = (list) => [...new Set(list.map((s) => s.course))];
 function grouped(list, render) {
   const cs = courses(list);
@@ -171,6 +173,7 @@ function route() {
 const COURSES = {
   'exam-b': { code: 'ภาค ข.', name: 'นักทรัพยากรบุคคลปฏิบัติการ', color: 'teal', icon: 'doc' },
   nitikorn: { code: 'ภาค ข.', name: 'นิติกรปฏิบัติการ', color: 'blue', icon: 'shield' },
+  oag: { code: 'ภาค ข.', name: 'นิติกรปฏิบัติการ', color: 'navy', icon: 'shield' },
   'stou-40101': { code: '40101', name: 'ความรู้เบื้องต้นเกี่ยวกับกฎหมายทั่วไป', color: 'blue', icon: 'book' },
   'stou-41215': { code: '41215', name: 'กฎหมายแพ่ง (ละเมิด / ทรัพย์)', color: 'purple', icon: 'book' },
   'stou-41216': { code: '41216', name: 'กฎหมายอาญา', color: 'navy', icon: 'book' },
@@ -183,10 +186,11 @@ const CATS = [
   { id: 'stou', name: 'มสธ.', sub: 'มหาวิทยาลัยสุโขทัยธรรมาธิราช', color: 'blue', icon: 'cap', cta: 'เข้าห้อง', crumb: 'มสธ. (STOU)', step: 'สาขา', kids: [
     { id: 'law', name: 'สาขานิติศาสตร์', color: 'blue', icon: 'cap', courses: ['stou-40101', 'stou-41215', 'stou-41216'] },
   ] },
-  { id: 'gov', name: 'สอบ ข้าราชการ', sub: 'กระทรวง › กรม › ตำแหน่ง', color: 'teal', icon: 'bank', cta: 'เลือกตำแหน่ง', crumb: 'สอบข้าราชการ', step: 'กระทรวง', kids: [
+  { id: 'gov', name: 'สอบ ข้าราชการ', sub: 'กระทรวง / หน่วยงาน › ตำแหน่ง', color: 'teal', icon: 'bank', cta: 'เลือกตำแหน่ง', crumb: 'สอบข้าราชการ', step: 'กระทรวง / หน่วยงาน', kids: [
     { id: 'mof', name: 'กระทรวงการคลัง', color: 'teal', icon: 'bank', step: 'กรม', kids: [
       { id: 'excise', name: 'กรมสรรพสามิต', color: 'teal', icon: 'bank', step: 'ตำแหน่ง', courses: ['exam-b', 'nitikorn'] },
     ] },
+    { id: 'oag', name: 'สำนักงานอัยการสูงสุด', color: 'navy', icon: 'shield', step: 'ตำแหน่ง', courses: ['oag'] },
   ] },
   { id: 'basic', name: 'วิชาพื้นฐาน', sub: 'ภาษาอังกฤษ · ตัวบทกฎหมาย (ฝึกจำ)', color: 'purple', icon: 'grid', cta: 'เริ่มเลย', courses: ['english', 'law-codes'], rest: true },
 ];
@@ -1018,7 +1022,7 @@ function bindPdf() {
 function authView(mode) {
   $('#app').innerHTML = `
     <section class="hero3">
-      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span><span class="hmeta">ภาค ข. กรมสรรพสามิต · มสธ. นิติศาสตร์ · วิชาพื้นฐาน</span></div>
+      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span><span class="hmeta">ภาค ข. กรมสรรพสามิต · สำนักงานอัยการสูงสุด · มสธ. นิติศาสตร์</span></div>
       <h1 class="hxl">ซ้อมให้เหมือนสนามจริง <mark>ก่อนถึงวันสอบ</mark></h1>
       <p class="lead">ชีทสรุป + ข้อสอบแนวพร้อมเฉลยทุกข้อ + สอบจับเวลา <a class="ul" href="#trial">ลองฟรี ${TRIAL_N} ข้อ ›</a></p>
     </section>
