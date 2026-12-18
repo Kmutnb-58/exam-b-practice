@@ -423,3 +423,6 @@ body.focus #usr .outl{display:none}
 @media (max-width:440px){.gcard,.gcard.short{padding-top:74px}}
 .logo{object-fit:cover;display:block;padding:0;border:2px solid var(--gold);background:var(--gold)}
 .topbar .logo{width:42px;height:42px;border-radius:12px}
+.pill.role-member{color:var(--muted)}
+.pill.role-admin{color:#fff;background:var(--ok);border-color:var(--ok)}
+.pill.role-owner{color:var(--ink);background:var(--gold);border-color:var(--gold-2)}
