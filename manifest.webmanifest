@@ -1,2 +1,2 @@
-{"name":"ฝึกข้อสอบภาค ข. นักทรัพยากรบุคคล","short_name":"ฝึกภาค ข.","start_url":"./","scope":"./","display":"standalone","background_color":"#0b2f2d","theme_color":"#0b2f2d","lang":"th",
+{"name":"ฝึกข้อสอบภาค ข. นักทรัพยากรบุคคล","short_name":"ฝึกภาค ข.","start_url":"./","scope":"./","display":"standalone","background_color":"#f6f3eb","theme_color":"#0f4c4a","lang":"th",
 "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon.svg","sizes":"any","type":"image/svg+xml"}]}
