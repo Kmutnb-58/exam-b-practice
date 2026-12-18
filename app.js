@@ -189,6 +189,7 @@ const IC = {
   cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',
   bank: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
 };
@@ -207,7 +208,7 @@ function findNode(path) {
   return { node, trail };
 }
 function gcard(go, color, icon, title, sub, cta, cls = '') {
-  return `<a class="gcard g-${color} ${cls}" href="#${go}"><span class="bgic">${ic(icon, 130, 1.6)}</span><span class="icn">${ic(icon, 26)}</span>
+  return `<a class="gcard tone-${color} ${cls}" href="#${go}"><span class="bgic">${ic(icon, 130, 1.6)}</span><span class="icn">${ic(icon, 26)}</span>
     <span class="t">${title}</span><span class="s">${sub}</span><span class="cta">${cta}${ic('arrow', 20)}</span></a>`;
 }
 function cstats(c) {
@@ -219,7 +220,7 @@ function cstats(c) {
 function ccard(c) {
   const i = cinfo(c), st = cstats(c), sh = SHEETS.filter((s) => s.course === c), open = sh.some((s) => s.allowed);
   const units = sh.filter((s) => !isPlan(s)).length;
-  return `<a class="ccard g-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
+  return `<a class="ccard tone-${i.color}" href="#course/${esc(c)}"><span class="bgic">${ic(i.icon, 120, 1.6)}</span>
     <span class="code">${esc(i.code)}</span><span class="nm">${esc(i.name)}</span>
     <span class="mt"><span>${units} ชุด${st.n ? ' · ' + st.n + ' ข้อ' : ''}${open ? '' : ' · ยังไม่ได้รับสิทธิ์'}</span><span>${st.n ? st.p + '%' : ''}</span></span>
     <span class="wbar"><i style="width:${st.p}%"></i></span></a>`;
@@ -241,26 +242,60 @@ function home() {
   const cats = CATS.filter((n) => allCourses(n).length);
   const big = cats.slice(0, 2), restC = cats.slice(2);
   $('#app').innerHTML = `
-    <div class="hello"><div><div class="small">ยินดีต้อนรับ</div><div class="hd">สวัสดี${name ? ' คุณ' + esc(name) : 'ครับ'}</div></div></div>
-    <section class="cream g-cream">
-      <div class="ttl">วันนี้ <span>พร้อมแค่ไหน</span></div>
-      <div class="tiles">
-        ${sess ? `<a class="tile gold" href="#quiz"><b>ทำต่อ</b><span>${esc(sess.title)}<br>ตอบแล้ว ${Object.keys(sess.answers).length}/${sess.ids.length}</span></a>`
-          : `<a class="tile gold" href="#exam"><b>สอบ</b><span>สอบจับเวลา<br>เสมือนจริง</span></a>`}
-        <div class="tile"><b>${pct(seen, all.length)}<small>%</small></b><span>ข้อที่เคยทำ<br>${seen}/${all.length} ข้อ</span></div>
-        <div class="tile"><b>${a.t ? pct(a.c, a.t) : '–'}<small>${a.t ? '%' : ''}</small></b><span>ตอบถูก<br>เฉลี่ย</span></div>
-        <a class="tile" href="#wrong"><b>${nWrong}<small> ข้อ</small></b><span>รอทวน<br>ข้อที่ผิด</span></a>
+    <section class="hero2">
+      <span class="eyebrow"><i></i>ซ้อมก่อน ได้เปรียบกว่า</span>
+      <div class="hi">สวัสดี${name ? ' คุณ' + esc(name) : 'ครับ'} 👋</div>
+      <h1 class="ht">ซ้อมให้<span>เหมือนสนามจริง</span><br>ก่อนถึงวันสอบ</h1>
+      <p class="hs">อ่านชีทสรุป ฝึกทีละข้อพร้อมเฉลย แล้วลองสอบจับเวลา ระบบจำข้อที่ผิดไว้ให้ทวน</p>
+      <div class="hcta">
+        ${sess ? `<a class="btn acc lg" href="#quiz">${ic('pen', 20)}ทำต่อ · ${Object.keys(sess.answers).length}/${sess.ids.length} ข้อ</a>`
+          : `<a class="btn acc lg" href="#exam">${ic('clock', 20)}สอบจับเวลา</a>`}
+        <a class="btn glass lg" href="#wrong">${ic('redo', 20)}ทวนข้อผิด${nWrong ? ` <b class="cnt">${nWrong}</b>` : ''}</a>
       </div>
-      ${sess ? `<div class="row end" style="margin-top:8px"><button class="btn ghost" id="discard" style="color:#5c5136;border-color:rgba(0,0,0,.15);min-height:36px;padding:4px 12px">ทิ้งชุดที่ทำค้าง</button></div>` : ''}
-      <p class="foot">${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')} · คะแนนเก็บในเครื่องนี้</p>
+      ${sess ? `<button class="linkbtn" id="discard">ทิ้งชุดที่ทำค้าง: ${esc(sess.title)}</button>` : ''}
+      <div class="hstats">
+        <div><b>${pct(seen, all.length)}<small>%</small></b><span>ทำแล้ว ${seen}/${all.length} ข้อ</span></div>
+        <div><b>${a.t ? pct(a.c, a.t) : '–'}<small>${a.t ? '%' : ''}</small></b><span>ตอบถูกเฉลี่ย</span></div>
+        <div><b>${nWrong}</b><span>ข้อรอทวน</span></div>
+      </div>
     </section>
+    ${countdownCard()}
     ${isAdmin() && !SHEETS.length ? `<div class="card"><b>ยังไม่มีเนื้อหาในระบบ</b><p class="small muted">ไปที่ จัดการสมาชิก › เนื้อหาและ PDF เพื่อนำเข้าไฟล์ content-pack.json</p><button class="btn pri" data-go="admin/content">นำเข้าเนื้อหา</button></div>` : ''}
     <h2 class="sec-h">เลือกหมวด</h2>
     ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
     ${restC.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta, 'short')).join('')}
-    ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}`;
+    ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}
+    ${siteFoot()}`;
   const d = $('#discard');
   if (d) d.onclick = () => { if (confirm('ทิ้งชุดที่ทำค้างไว้?')) { S.session = null; save(); home(); } };
+  const cd = $('#cdset');
+  if (cd) cd.onclick = examDateModal;
+}
+function siteFoot() {
+  return `<footer class="sfoot"><div class="sb"><span class="logo sm" aria-hidden="true">ข</span><b>ห้องฝึกข้อสอบ</b></div>
+    <p>${esc(DATA.note || 'ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง')} · คะแนนและประวัติเก็บในเครื่องนี้</p></footer>`;
+}
+/* exam-day countdown: date kept per user in local progress */
+function countdownCard() {
+  const ed = S.settings.examDate, nm = S.settings.examName || 'วันสอบของฉัน';
+  if (!ed) return `<section class="cdown cd-empty"><div class="cd-ic">${ic('cal', 26)}</div><div class="cd-x"><b>ตั้งวันสอบของคุณ</b><span>เห็นนับถอยหลังทุกครั้งที่เข้ามา จะได้วางแผนอ่านทัน</span></div><button class="btn pri" id="cdset">ตั้งวันสอบ</button></section>`;
+  const d = daysLeft(ed + 'T00:00:00'), n = Math.max(0, d);
+  const tip = d > 30 ? 'อ่านวันละนิด สม่ำเสมอชนะ' : d > 7 ? 'ช่วงโค้งสุดท้าย เน้นทวนข้อผิด' : 'สัปดาห์สุดท้าย สอบจับเวลาให้ชิน';
+  return `<section class="cdown"><div class="cd-n"><b>${n}</b><span>${d > 0 ? 'วัน' : d === 0 ? 'วันนี้!' : 'ผ่านแล้ว'}</span></div>
+    <div class="cd-x"><small>นับถอยหลังสู่</small><b>${esc(nm)}</b><span>${fmtDay(ed + 'T00:00:00')}${d > 0 ? ' · ' + tip : ''}</span></div>
+    <button class="btn ghost sq" id="cdset" aria-label="แก้วันสอบ">${ic('pen', 18)}</button></section>`;
+}
+function examDateModal() {
+  openModal(`<h2 style="margin-top:0">ตั้งวันสอบ</h2>
+    <label class="fld">ชื่อการสอบ<input id="edn" value="${esc(S.settings.examName || '')}" placeholder="เช่น สอบภาค ข. กรมสรรพสามิต"></label>
+    <label class="fld">วันที่สอบ<input id="edd" type="date" value="${esc(S.settings.examDate || '')}"></label>
+    <div class="row" style="margin-top:12px">${S.settings.examDate ? '<button class="btn ghost" id="edx" style="color:var(--bad)">ลบ</button>' : ''}<span style="flex:1"></span><button class="btn ghost" id="edc">ยกเลิก</button><button class="btn pri" id="eds">บันทึก</button></div>`);
+  $('#edc').onclick = closeModal;
+  if ($('#edx')) $('#edx').onclick = () => { delete S.settings.examDate; delete S.settings.examName; save(); closeModal(); home(); };
+  $('#eds').onclick = () => {
+    const v = $('#edd').value; if (!v) return alert('เลือกวันที่สอบก่อน');
+    S.settings.examDate = v; S.settings.examName = $('#edn').value.trim(); save(); closeModal(); home();
+  };
 }
 function catSub(n) {
   if (n.id === 'stou') { const k = (n.kids || []).filter((x) => allCourses(x).length); return k.map((x) => x.name).join(' · ') + ' · ' + allCourses(n).length + ' วิชา'; }
@@ -293,7 +328,7 @@ function courseView(c) {
   const canRead = sh.some((s) => s.allowed && (s.nsec || isPlan(s))), canQuiz = quizSheets(c).length > 0;
   const title = i.code && i.code !== 'ภาค ข.' ? esc(i.code + ' ' + i.name) : esc(i.name);
   $('#app').innerHTML = backbar(title, up, crumb) + `
-    <section class="cream g-cream" style="margin-top:12px">
+    <section class="cream" style="margin-top:12px">
       <div class="tiles t3">
         <div class="tile"><b>${st.p}<small>%</small></b><span>ทำแล้ว</span></div>
         <div class="tile"><b>${st.acc === null ? '–' : st.acc}<small>${st.acc === null ? '' : '%'}</small></b><span>ตอบถูก</span></div>
@@ -329,10 +364,12 @@ function renderNav(name) {
   const nav = $('#bnav'); if (!nav) return;
   const hide = !ME || ['quiz', 'cards', 'newpass', 'login', 'register'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
   nav.hidden = hide;
+  const tn = $('#tnav'); if (tn) tn.innerHTML = '';
   if (hide) return;
   const cur = { wrong: 'wrong', history: 'history', account: 'account', admin: 'account' }[name] || 'home';
   nav.innerHTML = [['home', 'home', 'หน้าแรก'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['account', 'user', 'บัญชี']]
     .map(([h, k, l]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${ic(k, 24)}<span>${l}</span></a>`).join('');
+  if (tn) tn.innerHTML = nav.innerHTML;
 }
 
 /* ---------- topic practice ---------- */
@@ -709,6 +746,7 @@ function result() {
   const isExam = ss.mode === 'exam';
   $('#app').innerHTML = `
     <div class="card score">
+      ${p >= PASS * 100 && h.total >= 5 ? '<div class="stamp" aria-label="ผ่านเกณฑ์">ผ่าน</div>' : ''}
       <div class="muted small">${esc(ss.title)}</div>
       <div class="big">${h.score}<span class="muted" style="font-size:24px">/${h.total}</span></div>
       <div class="pct">${p}% · ใช้เวลา ${fmtTime(h.dur)}</div>
@@ -822,8 +860,17 @@ function bindPdf() {
 /* ---------- auth screens ---------- */
 function authView(mode) {
   $('#app').innerHTML = `
-    <section class="card hero"><h1>ฝึกภาค ข. นักทรัพยากรบุคคล</h1>
-      <div class="small">อ่านชีทสรุป ฝึกข้อสอบแนวพร้อมเฉลย สอบเสมือนจริงจับเวลา สำหรับสมาชิกที่ได้รับอนุมัติ</div></section>
+    <section class="hero2">
+      <span class="eyebrow"><i></i>ซ้อมก่อน ได้เปรียบกว่า</span>
+      <h1 class="ht">ซ้อมให้<span>เหมือนสนามจริง</span><br>ก่อนถึงวันสอบ</h1>
+      <p class="hs">ห้องฝึกข้อสอบภาค ข. และวิชา มสธ. สำหรับสมาชิกที่ได้รับอนุมัติ</p>
+      <ol class="feats">
+        <li><i>1</i><span><b>ชีทสรุปอ่านแทนต้นฉบับ</b>อ่านบนมือถือ ดาวน์โหลด PDF ได้</span></li>
+        <li><i>2</i><span><b>ฝึกทีละข้อ เฉลยทันที</b>ทุกข้อมีเหตุผลและตัวบทอ้างอิง</span></li>
+        <li><i>3</i><span><b>สอบจับเวลาเสมือนจริง</b>สุ่มข้อจากทุกชุด ดูคะแนนแยกชีท</span></li>
+        <li><i>4</i><span><b>ทวนข้อผิดอัตโนมัติ</b>ข้อที่ตอบผิดถูกเก็บไว้ให้ทวนจนแม่น</span></li>
+      </ol>
+    </section>
     <div class="card">
       <div class="row tabs"><button class="btn ${mode === 'login' ? 'pri' : 'ghost'}" data-go="login" style="flex:1">เข้าสู่ระบบ</button><button class="btn ${mode === 'register' ? 'pri' : 'ghost'}" data-go="register" style="flex:1">สมัครสมาชิก</button></div>
       <form id="f" autocomplete="on">
