@@ -50,6 +50,10 @@ const fmtTime = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const h 
 const fmtDate = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtDay = (t) => new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
 const daysLeft = (t) => Math.ceil((new Date(t) - Date.now()) / 86400000);
+const FOREVER = '9999-12-31T00:00:00Z';                       // สิทธิ์ "ใช้งานได้ตลอด"
+const isForever = (t) => !!t && new Date(t).getUTCFullYear() >= 9999;
+const untilDay = (t) => (isForever(t) ? 'ตลอด' : fmtDay(t));
+const adminOn = (p) => !!(p && p.is_admin && (!p.admin_until || new Date(p.admin_until) > Date.now()));
 
 /* ---------- boot ---------- */
 let routed = false;
@@ -79,7 +83,7 @@ async function enter(session) {
     PROFILE = p.data || { full_name: '', is_admin: false };
     ACCESS = a.data || [];
     const now = Date.now();
-    const isAdmin = !!PROFILE.is_admin;
+    const isAdmin = adminOn(PROFILE);
     const quiz = {};
     for (const row of qz.data) quiz[row.sheet] = row.data;
     DATA = { questions: [], note: '' }; Q = {};
@@ -132,7 +136,9 @@ function grouped(list, render) {
   const cs = courses(list);
   return cs.map((c) => (cs.length > 1 || c !== 'exam-b' ? `<h3 class="grp">${esc(courseName(c))}</h3>` : '') + list.filter((s) => s.course === c).map(render).join('')).join('');
 }
-const isAdmin = () => !!(PROFILE && PROFILE.is_admin);
+const isAdmin = () => adminOn(PROFILE);
+const isOwner = () => !!(PROFILE && PROFILE.is_owner);
+const adminText = (p) => (p.is_owner ? 'เจ้าของระบบ' : 'แอดมิน') + (p.admin_until ? ' ถึง ' + fmtDay(p.admin_until) : ' (ตลอด)');
 boot();
 
 document.addEventListener('click', (e) => {
@@ -985,6 +991,7 @@ function renderTop() {
 function accessText(s) {
   if (isAdmin()) return 'แอดมิน เปิดได้ทุกชุด';
   if (!s.expires) return 'ยังไม่ได้รับสิทธิ์';
+  if (isForever(s.expires)) return 'ใช้งานได้ตลอด';
   const d = daysLeft(s.expires);
   return d > 0 ? `ใช้ได้ถึง ${fmtDay(s.expires)} (เหลือ ${d} วัน)` : `หมดอายุเมื่อ ${fmtDay(s.expires)}`;
 }
@@ -1113,7 +1120,7 @@ function newPassView() {
 function accountView() {
   $('#app').innerHTML = `<h1>บัญชีของฉัน</h1>
     <div class="card"><b>${esc(PROFILE.full_name || '')}</b><div class="small muted">${esc(ME.email)}${PROFILE.phone ? ' · ' + esc(PROFILE.phone) : ''}</div>
-      ${isAdmin() ? '<span class="pill ok" style="margin:6px 0 0">แอดมิน</span>' : ''}</div>
+      ${isAdmin() ? `<span class="pill ok" style="margin:6px 0 0">${esc(adminText(PROFILE))}</span>` : ''}</div>
     <h2 class="sec-h">สิทธิ์การใช้งาน</h2>
     ${courses(SHEETS).map((c) => {
       const sh = SHEETS.filter((s) => s.course === c), ok = sh.filter((s) => s.allowed), i = cinfo(c);
@@ -1138,7 +1145,7 @@ async function adminView(tab) {
   const users = p.data.map((u) => {
     const acc = a.data.filter((r) => r.user_id === u.id);
     const active = acc.filter((r) => new Date(r.expires_at) > now);
-    const st = u.is_admin ? 'admin' : active.length ? 'active' : acc.length ? 'expired' : 'pending';
+    const st = adminOn(u) ? 'admin' : active.length ? 'active' : acc.length ? 'expired' : 'pending';
     return { u, acc, active, st };
   });
   const order = { pending: 0, expired: 1, active: 2, admin: 3 };
@@ -1150,10 +1157,11 @@ async function adminView(tab) {
     <input id="q" class="search" placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร">
     <div id="ul">${users.map((x, i) => {
       const until = x.active.length ? x.active.reduce((m, r) => (r.expires_at > m ? r.expires_at : m), x.active[0].expires_at) : null;
+      const adm = x.u.is_admin ? (adminOn(x.u) ? adminText(x.u) : 'แอดมินหมดอายุเมื่อ ' + fmtDay(x.u.admin_until)) : '';
       return `<button class="topic urow" data-i="${i}" data-s="${esc(((x.u.full_name || '') + ' ' + (x.u.email || '') + ' ' + (x.u.phone || '')).toLowerCase())}"><span style="flex:1">
         <b>${esc(x.u.full_name || '(ไม่ระบุชื่อ)')}</b> <span class="pill st-${x.st}">${label[x.st][0]}</span>
         <div class="meta">${esc(x.u.email || '')}${x.u.phone ? ' · ' + esc(x.u.phone) : ''}</div>
-        <div class="meta">สมัคร ${fmtDay(x.u.created_at)}${x.active.length ? ` · เปิด ${x.active.length} ชุด ถึง ${fmtDay(until)}` : ''}</div></span><span>›</span></button>`;
+        <div class="meta">สมัคร ${fmtDay(x.u.created_at)}${x.active.length ? ` · เปิด ${x.active.length} ชุด ถึง ${untilDay(until)}` : ''}${adm ? ' · ' + esc(adm) : ''}</div></span><span>›</span></button>`;
     }).join('') || '<div class="card empty">ยังไม่มีสมาชิก</div>'}</div>`;
   $('#q').oninput = (e) => { const t = e.target.value.trim().toLowerCase(); document.querySelectorAll('.urow').forEach((b) => (b.style.display = !t || b.dataset.s.includes(t) ? '' : 'none')); };
   document.querySelectorAll('.urow').forEach((b) => (b.onclick = () => grantModal(users[+b.dataset.i])));
@@ -1163,31 +1171,43 @@ function grantModal(x) {
   const has = (sh) => x.acc.find((r) => r.sheet === sh);
   openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)}</h2>
     <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
-    ${x.u.is_admin ? '<p class="small">บัญชีนี้เป็นแอดมิน เปิดได้ทุกชุดอยู่แล้ว</p>' : ''}
+    ${adminOn(x.u) ? `<p class="small">บัญชีนี้เป็น${esc(adminText(x.u))} เปิดได้ทุกชุดอยู่แล้ว</p>` : x.u.is_admin ? `<p class="small fail">สิทธิ์แอดมินหมดอายุเมื่อ ${fmtDay(x.u.admin_until)}</p>` : ''}
     <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกทั้งหมด</button></div>
     ${courses(SHEETS).map((c) => `<div class="spread grp"><b>${esc(courseName(c))}</b><button class="btn ghost allc" data-c="${esc(c)}" style="min-height:32px;padding:2px 10px">เลือกทั้งวิชา</button></div>` + SHEETS.filter((s) => s.course === c).map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
       return `<label class="opt"><input type="checkbox" class="gs" data-c="${esc(s.course)}" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${lab(s)}
-        <div class="small muted">${r ? (on ? 'ถึง ' : 'หมดเมื่อ ') + fmtDay(r.expires_at) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')).join('')}
+        <div class="small muted">${r ? (on ? (isForever(r.expires_at) ? 'ใช้งานได้ตลอด' : 'ถึง ' + fmtDay(r.expires_at)) : 'หมดเมื่อ ' + fmtDay(r.expires_at)) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')).join('')}
     <b>ใช้ได้กี่วัน (นับจากวันนี้)</b>
+    <label class="opt"><input type="checkbox" id="forever"><span style="flex:1"><b>ใช้งานได้ตลอด</b><div class="small muted">ไม่มีวันหมดอายุ จนกว่าแอดมินจะปิดสิทธิ์</div></span></label>
     <div class="row" style="margin:6px 0">${[7, 30, 60, 90, 180, 365].map((d) => `<button class="btn ghost dd" data-d="${d}" style="min-height:36px;padding:4px 12px">${d}</button>`).join('')}</div>
     <input id="days" type="number" min="1" max="3650" value="30" class="search" inputmode="numeric">
     <p class="small muted" id="till"></p>
     <p id="gmsg" class="small"></p>
     <div class="row end"><button class="btn ghost" id="mx">ปิด</button><button class="btn pri" id="save">บันทึกสิทธิ์</button></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
-    <div class="row"><button class="btn ghost" id="revoke" style="color:var(--bad)">ปิดสิทธิ์ทั้งหมด</button>
-      ${x.u.id !== ME.id ? `<button class="btn ghost" id="mkadmin">${x.u.is_admin ? 'ถอนสิทธิ์แอดมิน' : 'ตั้งเป็นแอดมิน'}</button>` : ''}</div>`);
-  const upd = () => { const d = +$('#days').value || 0; $('#till').textContent = d > 0 ? 'หมดอายุวันที่ ' + fmtDay(Date.now() + d * 86400000) : ''; };
-  upd(); $('#days').oninput = upd;
+    <div class="row"><button class="btn ghost" id="revoke" style="color:var(--bad)">ปิดสิทธิ์ทั้งหมด</button></div>
+    ${isOwner() && x.u.id !== ME.id && !x.u.is_owner ? `<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    <b>${x.u.is_admin ? 'ตั้งค่าแอดมิน' : 'แต่งตั้งเป็นแอดมิน'}</b>
+    <div class="small muted">แอดมินจัดการสมาชิกและเนื้อหาได้ทั้งหมด แต่แต่งตั้งแอดมินคนอื่นไม่ได้ (เฉพาะคุณ)</div>
+    <label class="opt"><input type="checkbox" id="aforever" ${x.u.is_admin && !x.u.admin_until ? 'checked' : ''}><span style="flex:1"><b>เป็นแอดมินได้ตลอด</b><div class="small muted">ไม่มีวันหมดอายุ จนกว่าคุณจะถอน</div></span></label>
+    <div class="row" style="margin:6px 0">${[7, 30, 90, 180, 365].map((d) => `<button class="btn ghost add" data-d="${d}" style="min-height:36px;padding:4px 12px">${d}</button>`).join('')}</div>
+    <input id="adays" type="number" min="1" max="3650" value="${x.u.admin_until && adminOn(x.u) ? Math.max(1, daysLeft(x.u.admin_until)) : 30}" class="search" inputmode="numeric" aria-label="เป็นแอดมินได้กี่วัน">
+    <p class="small muted" id="atill"></p>
+    <div class="row">${x.u.is_admin ? '<button class="btn ghost" id="unadmin" style="color:var(--bad)">ถอนสิทธิ์แอดมิน</button>' : ''}<button class="btn pri" id="mkadmin">${x.u.is_admin ? 'บันทึกสิทธิ์แอดมิน' : 'แต่งตั้งเป็นแอดมิน'}</button></div>` : ''}`);
+  const upd = () => {
+    const f = $('#forever').checked, d = +$('#days').value || 0;
+    $('#days').disabled = f; document.querySelectorAll('.dd').forEach((b) => (b.disabled = f));
+    $('#till').textContent = f ? 'ใช้งานได้ตลอด ไม่มีวันหมดอายุ' : d > 0 ? 'หมดอายุวันที่ ' + fmtDay(Date.now() + d * 86400000) : '';
+  };
+  upd(); $('#days').oninput = upd; $('#forever').onchange = upd;
   document.querySelectorAll('.dd').forEach((b) => (b.onclick = () => { $('#days').value = b.dataset.d; upd(); }));
   $('#all').onclick = () => document.querySelectorAll('.gs').forEach((c) => (c.checked = true));
   document.querySelectorAll('.allc').forEach((b) => (b.onclick = () => document.querySelectorAll('.gs[data-c="' + b.dataset.c + '"]').forEach((c) => (c.checked = true))));
   $('#mx').onclick = closeModal;
   const done = (err) => { if (err) { $('#gmsg').textContent = err.message; $('#gmsg').className = 'small fail'; return; } closeModal(); adminView(); };
   $('#save').onclick = async () => {
-    const days = +$('#days').value;
-    if (!(days > 0)) { $('#gmsg').textContent = 'ใส่จำนวนวันก่อน'; return; }
-    const exp = new Date(Date.now() + days * 86400000).toISOString();
+    const days = +$('#days').value, forever = $('#forever').checked;
+    if (!forever && !(days > 0)) { $('#gmsg').textContent = 'ใส่จำนวนวันก่อน หรือติ๊ก ใช้งานได้ตลอด'; return; }
+    const exp = forever ? FOREVER : new Date(Date.now() + days * 86400000).toISOString();
     const on = [...document.querySelectorAll('.gs')].filter((c) => c.checked).map((c) => c.value);
     const off = SHEETS.map((s) => s.sheet).filter((s) => !on.includes(s) && has(s));
     $('#save').disabled = true;
@@ -1196,9 +1216,24 @@ function grantModal(x) {
     done();
   };
   $('#revoke').onclick = async () => { if (!confirm('ปิดสิทธิ์ทุกชุดของสมาชิกคนนี้?')) return; const { error } = await sb.from('access').delete().eq('user_id', x.u.id); done(error); };
-  if ($('#mkadmin')) $('#mkadmin').onclick = async () => {
-    if (!confirm(x.u.is_admin ? 'ถอนสิทธิ์แอดมินของคนนี้?' : 'ให้คนนี้เป็นแอดมิน (จัดการสมาชิกและเนื้อหาได้ทั้งหมด)?')) return;
-    const { error } = await sb.from('profiles').update({ is_admin: !x.u.is_admin }).eq('id', x.u.id); done(error);
+  if (!$('#mkadmin')) return;
+  const aupd = () => {
+    const f = $('#aforever').checked, d = +$('#adays').value || 0;
+    $('#adays').disabled = f; document.querySelectorAll('.add').forEach((b) => (b.disabled = f));
+    $('#atill').textContent = f ? 'เป็นแอดมินได้ตลอด' : d > 0 ? 'สิทธิ์แอดมินหมดวันที่ ' + fmtDay(Date.now() + d * 86400000) : '';
+  };
+  aupd(); $('#adays').oninput = aupd; $('#aforever').onchange = aupd;
+  document.querySelectorAll('.add').forEach((b) => (b.onclick = () => { $('#adays').value = b.dataset.d; aupd(); }));
+  $('#mkadmin').onclick = async () => {
+    const f = $('#aforever').checked, d = +$('#adays').value;
+    if (!f && !(d > 0)) { $('#gmsg').textContent = 'ใส่จำนวนวันที่เป็นแอดมิน หรือติ๊ก เป็นแอดมินได้ตลอด'; $('#gmsg').className = 'small fail'; return; }
+    const until = f ? null : new Date(Date.now() + d * 86400000).toISOString();
+    if (!confirm(`ให้ ${x.u.full_name || x.u.email} เป็นแอดมิน${f ? 'ตลอด' : ' ' + d + ' วัน (ถึง ' + fmtDay(until) + ')'}?`)) return;
+    const { error } = await sb.from('profiles').update({ is_admin: true, admin_until: until }).eq('id', x.u.id); done(error);
+  };
+  if ($('#unadmin')) $('#unadmin').onclick = async () => {
+    if (!confirm('ถอนสิทธิ์แอดมินของคนนี้?')) return;
+    const { error } = await sb.from('profiles').update({ is_admin: false, admin_until: null }).eq('id', x.u.id); done(error);
   };
 }
 async function adminContent() {

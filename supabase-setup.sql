@@ -9,8 +9,13 @@ create table if not exists public.profiles (
   full_name text,
   phone text,
   is_admin boolean not null default false,
+  admin_until timestamptz,             -- ว่าง = เป็นแอดมินตลอด
+  is_owner boolean not null default false, -- เจ้าของระบบ (แต่งตั้งแอดมินได้คนเดียว)
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists admin_until timestamptz;
+alter table public.profiles add column if not exists is_owner boolean not null default false;
 
 create table if not exists public.access (
   user_id uuid not null references public.profiles on delete cascade,
@@ -41,7 +46,13 @@ create table if not exists public.content (
 -- ---------- helper functions ----------
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce((select is_admin from public.profiles where id = auth.uid()), false);
+  select coalesce((select is_admin and (admin_until is null or admin_until > now())
+                   from public.profiles where id = auth.uid()), false);
+$$;
+
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select is_owner from public.profiles where id = auth.uid()), false);
 $$;
 
 create or replace function public.has_access(s text) returns boolean
@@ -63,11 +74,12 @@ $$;
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, email, full_name, phone, is_admin)
+  insert into public.profiles (id, email, full_name, phone, is_admin, is_owner)
   values (new.id, new.email,
           new.raw_user_meta_data ->> 'full_name',
           new.raw_user_meta_data ->> 'phone',
-          not exists (select 1 from public.profiles where is_admin))
+          not exists (select 1 from public.profiles where is_admin),
+          not exists (select 1 from public.profiles where is_owner))
   on conflict (id) do nothing;
   return new;
 end $$;
@@ -87,6 +99,32 @@ update public.profiles set is_admin = true
 where id = (select id from public.profiles order by created_at limit 1)
   and not exists (select 1 from public.profiles where is_admin);
 
+update public.profiles set is_owner = true, is_admin = true, admin_until = null
+where id = (select id from public.profiles where is_admin order by created_at limit 1)
+  and not exists (select 1 from public.profiles where is_owner);
+
+-- only the owner may appoint/remove admins; nobody changes is_owner from the web
+create or replace function public.guard_admin_fields() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return new; end if;
+  if new.is_owner is distinct from old.is_owner then
+    raise exception 'เปลี่ยนเจ้าของระบบผ่านเว็บไม่ได้';
+  end if;
+  if (new.is_admin is distinct from old.is_admin or new.admin_until is distinct from old.admin_until)
+     and not public.is_owner() then
+    raise exception 'เฉพาะเจ้าของระบบเท่านั้นที่แต่งตั้งหรือถอนแอดมินได้';
+  end if;
+  if old.is_owner and (not new.is_admin or new.admin_until is not null) then
+    raise exception 'ถอนสิทธิ์แอดมินของเจ้าของระบบไม่ได้';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists guard_admin_fields on public.profiles;
+create trigger guard_admin_fields before update on public.profiles
+  for each row execute function public.guard_admin_fields();
+
 -- ---------- row level security ----------
 alter table public.profiles enable row level security;
 alter table public.access   enable row level security;
@@ -101,7 +139,7 @@ create policy "profiles admin update" on public.profiles
   for update using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "profiles admin delete" on public.profiles;
 create policy "profiles admin delete" on public.profiles
-  for delete using (public.is_admin());
+  for delete using (public.is_admin() and not is_owner and (not is_admin or public.is_owner()));
 
 drop policy if exists "access read own or admin" on public.access;
 create policy "access read own or admin" on public.access
