@@ -223,7 +223,12 @@ const IC = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+  clip: '<path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.5 2.3 2 4 2s3-.5 4-2"/><path d="M9 9.5h.01M15 9.5h.01"/>',
+  sticker: '<path d="M14 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h8l7-7V6a3 3 0 0 0-3-3z"/><path d="M14 21v-4a3 3 0 0 1 3-3h4"/><path d="M9 10h.01M13 10h.01"/>',
+  mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
 };
 const ic = (k, n = 22, sw = 2) => `<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 const present = () => new Set(SHEETS.map((s) => s.course));
@@ -1353,7 +1358,7 @@ function chIncoming(m) {
   if (CH.open && who && m.user_id === who) {
     if (!CH.msgs.some((x) => x.id === m.id)) CH.msgs.push(m);
     if (m.from_admin !== isAdmin()) sb.rpc('support_mark_seen', { p_user: m.user_id });
-    chDraw();
+    chRenderMsgs();
   } else if (m.from_admin !== isAdmin()) {
     if (CH.open && isAdmin() && !CH.with) chCount().then(chDraw); else { CH.unread++; chBadge(); }
   }
@@ -1367,6 +1372,7 @@ function chOpen() {
   else chLoad(ME.id);
 }
 function chClose() {
+  chRecStop(false);
   CH.open = false;
   const el = $('#chat'); if (el) el.hidden = true;
   const fab = $('#fab'); if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.hidden = document.body.classList.contains('focus'); }
@@ -1378,6 +1384,46 @@ async function chLoad(uid) {
   chDraw(error && 'โหลดข้อความไม่สำเร็จ ลองใหม่อีกครั้ง');
   await sb.rpc('support_mark_seen', { p_user: uid });
   chCount();
+}
+const CH_EMOJI = '😀 😂 🥹 😊 😍 🥰 😉 😎 🤔 😅 😭 😢 😡 😴 🤯 🥳 👍 👎 👏 🙏 💪 👌 ✌️ 🤝 ❤️ 💛 💚 💙 🔥 ✨ 🎉 💯 ✅ ❌ ⚠️ ❓ 📚 📖 📝 ✏️ 📌 📎 ⏰ 📅 🎯 🏆 🐻 🧸'.split(' ');
+const CH_STICKERS = [['🐻', 'สวัสดีครับ'], ['🙏', 'ขอบคุณมาก'], ['💪', 'สู้ ๆ นะ'], ['📚', 'อ่านอยู่'], ['✅', 'ได้เลย'], ['🎉', 'สอบผ่านแล้ว!'], ['🤔', 'สงสัยนิดนึง'], ['😭', 'ทำไม่ได้'], ['⏰', 'รอแป๊บนะ'], ['❤️', 'รักเลย'], ['🏆', 'เก่งมาก'], ['🧸', 'ฝันดีนะ']];
+const CH_MAX = 10 * 1024 * 1024;
+const chSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const chPreview = (x) => ({ image: '📷 รูปภาพ', voice: '🎤 ข้อความเสียง', file: '📎 ไฟล์', sticker: (String(x.last_body).split('|')[0] || '') + ' สติกเกอร์' }[x.last_kind] || String(x.last_body || '').slice(0, 80));
+CH.urls = {}; CH.tray = null; CH.rec = null;
+function chBubble(m, admin) {
+  const mine = m.from_admin === !!admin;
+  const who = !admin && m.from_admin ? '<small class="who">แอดมิน</small>' : '';
+  const tm = `<small class="tm">${chTime(m.created_at)}${mine && m.seen ? ' · อ่านแล้ว' : ''}</small>`;
+  const k = m.kind || 'text', p = esc(m.file_path || '');
+  if (k === 'sticker') { const [e, t] = String(m.body).split('|'); return `<div class="mb stk ${mine ? 'me' : 'them'}">${who}<span class="e">${esc(e)}</span>${t ? `<span class="c">${esc(t)}</span>` : ''}${tm}</div>`; }
+  let inner;
+  if (k === 'image') inner = `<a class="img" data-p="${p}" target="_blank" rel="noopener"><img data-p="${p}" alt="${esc(m.file_name || 'รูปภาพ')}"></a>`;
+  else if (k === 'voice') inner = `<audio controls preload="metadata" data-p="${p}"></audio>`;
+  else if (k === 'file') inner = `<a class="fl" data-p="${p}" target="_blank" rel="noopener" download="${esc(m.file_name || 'file')}">${ic('doc', 22)}<span><b>${esc(m.file_name || 'ไฟล์')}</b><small>${m.file_size ? chSize(m.file_size) : ''}</small></span></a>`;
+  else inner = '';
+  const cap = m.body && k !== 'text' ? `<div>${chText(m.body)}</div>` : k === 'text' ? chText(m.body) : '';
+  return `<div class="mb ${k !== 'text' ? 'media ' : ''}${mine ? 'me' : 'them'}">${who}${inner}${cap}${tm}</div>`;
+}
+async function chSign(root) {
+  const els = [...root.querySelectorAll('[data-p]')].filter((e) => e.dataset.p);
+  const need = [...new Set(els.map((e) => e.dataset.p).filter((p) => !CH.urls[p]))];
+  if (need.length) {
+    const { data } = await sb.storage.from('chat').createSignedUrls(need, 3600);
+    (data || []).forEach((x) => { if (x.signedUrl) CH.urls[x.path] = x.signedUrl; });
+  }
+  els.forEach((e) => { const u = CH.urls[e.dataset.p]; if (!u) return; if (e.tagName === 'A') e.href = u; else e.src = u; });
+}
+function chRenderMsgs(err) {
+  const box = $('#chm'); if (!box) return;
+  const admin = ME && isAdmin();
+  box.innerHTML = (admin ? '' : `<div class="mb sys">ส่งข้อความ รูป ไฟล์ สติกเกอร์ หรือข้อความเสียงถึงแอดมินได้เลย แอดมินจะตอบกลับในกล่องนี้</div>`)
+    + CH.msgs.map((m) => chBubble(m, admin)).join('')
+    + (CH.busy ? `<div class="mb sys">${esc(CH.busy === true ? 'กำลังโหลด…' : CH.busy)}</div>` : '')
+    + (err ? `<div class="mb err">${esc(err)}</div>` : '');
+  box.querySelectorAll('img').forEach((i) => i.addEventListener('load', () => (box.scrollTop = box.scrollHeight), { once: true }));
+  box.scrollTop = box.scrollHeight;
+  chSign(box);
 }
 function chDraw(err) {
   const el = $('#chat'); if (!el || !CH.open) return;
@@ -1394,44 +1440,129 @@ function chDraw(err) {
   } else if (admin && !CH.with) {
     body = CH.inbox.length ? CH.inbox.map((x) => `<button class="cm-row${x.unread ? ' new' : ''}" type="button" data-u="${esc(x.user_id)}">
         <span class="t"><b>${esc(x.full_name || x.email || 'สมาชิก')}</b><small>${chTime(x.last_at)}</small></span>
-        <span class="p">${x.last_from_admin ? 'คุณ: ' : ''}${esc(String(x.last_body).slice(0, 80))}</span>${x.unread ? `<i>${x.unread}</i>` : ''}</button>`).join('')
+        <span class="p">${x.last_from_admin ? 'คุณ: ' : ''}${esc(chPreview(x))}</span>${x.unread ? `<i>${x.unread}</i>` : ''}</button>`).join('')
       : '<div class="cm-empty"><p>ยังไม่มีข้อความจากสมาชิก</p></div>';
   } else {
-    const mine = (m) => m.from_admin === !!admin;
-    body = (admin ? '' : `<div class="mb sys">ส่งข้อความถึงแอดมินได้เลย เช่น สมัคร เปิดวิชา ต่ออายุ หรือแจ้งข้อสอบผิด แอดมินจะตอบกลับในกล่องนี้</div>`)
-      + CH.msgs.map((m) => `<div class="mb ${mine(m) ? 'me' : 'them'}">${!admin && m.from_admin ? '<small class="who">แอดมิน</small>' : ''}${chText(m.body)}<small class="tm">${chTime(m.created_at)}${mine(m) && m.seen ? ' · อ่านแล้ว' : ''}</small></div>`).join('')
-      + (CH.busy ? '<div class="mb sys">กำลังโหลด…</div>' : '');
-    form = `<form id="chf"><textarea id="cht" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ…" aria-label="พิมพ์ข้อความ"></textarea>
-      <button type="submit" id="chs" aria-label="ส่ง">${ic('send', 20)}</button></form>`;
+    form = `<div class="tray" id="chtray" hidden></div>
+      <div class="recbar" id="chrec" hidden><button type="button" class="tb" id="chrx" aria-label="ยกเลิกเสียง">${ic('trash', 20)}</button><span class="dot"></span><span id="chrt">0:00</span><span class="muted small">กำลังอัดเสียง…</span><button type="button" class="go" id="chrs" aria-label="ส่งข้อความเสียง">${ic('send', 20)}</button></div>
+      <form id="chf">
+        <button type="button" class="tb" id="chimg" aria-label="ส่งรูป">${ic('image', 22)}</button>
+        <button type="button" class="tb" id="chfile" aria-label="แนบไฟล์">${ic('clip', 22)}</button>
+        <button type="button" class="tb" id="chstk" aria-label="สติกเกอร์">${ic('sticker', 22)}</button>
+        <div class="ta"><textarea id="cht" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ…" aria-label="พิมพ์ข้อความ"></textarea>
+          <button type="button" class="tb in" id="chemo" aria-label="อิโมจิ">${ic('smile', 22)}</button></div>
+        <button type="button" class="go" id="chmic" aria-label="อัดข้อความเสียง">${ic('mic', 20)}</button>
+        <button type="submit" class="go" id="chs" aria-label="ส่ง" hidden>${ic('send', 20)}</button>
+        <input type="file" id="chpi" accept="image/*" multiple hidden><input type="file" id="chpf" multiple hidden>
+      </form>`;
   }
   const keep = $('#cht') ? $('#cht').value : '';
+  CH.tray = null;
   el.innerHTML = `<div class="ah">${back}<div><b>${title}</b><small>${sub}</small></div>
       <button class="x" type="button" id="chx" aria-label="ปิด">${ic('x', 22)}</button></div>
-    <div class="am" id="chm" aria-live="polite">${body}${err ? `<div class="mb err">${esc(err)}</div>` : ''}</div>${form}`;
+    <div class="am" id="chm" aria-live="polite">${body}${err && !form ? `<div class="mb err">${esc(err)}</div>` : ''}</div>${form}`;
   $('#chx').onclick = chClose;
-  if ($('#chb')) $('#chb').onclick = () => { CH.with = null; chDraw(); chCount().then(chDraw); };
+  if ($('#chb')) $('#chb').onclick = () => { chRecStop(false); CH.with = null; chDraw(); chCount().then(chDraw); };
   el.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => chLoad(b.dataset.u)));
   el.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', chClose));
+  if (form) { chRenderMsgs(err); chBindComposer(keep); }
+}
+function chBindComposer(keep) {
   const ta = $('#cht');
-  if (ta) {
-    ta.value = keep;
-    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(min-width:600px)').matches) { e.preventDefault(); chSend(); } });
-    $('#chf').onsubmit = (e) => { e.preventDefault(); chSend(); };
-    setTimeout(() => ta.focus(), 30);
+  const sync = () => { const has = !!ta.value.trim(); $('#chs').hidden = !has; $('#chmic').hidden = has; };
+  ta.value = keep; sync();
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; sync(); });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(min-width:600px)').matches) { e.preventDefault(); chSend(); } });
+  ta.addEventListener('focus', () => chTray(null));
+  $('#chf').onsubmit = (e) => { e.preventDefault(); chSend(); };
+  $('#chimg').onclick = () => $('#chpi').click();
+  $('#chfile').onclick = () => $('#chpf').click();
+  $('#chpi').onchange = (e) => { chUpload([...e.target.files]); e.target.value = ''; };
+  $('#chpf').onchange = (e) => { chUpload([...e.target.files]); e.target.value = ''; };
+  $('#chemo').onclick = () => chTray('emoji');
+  $('#chstk').onclick = () => chTray('sticker');
+  $('#chmic').onclick = chRecStart;
+  $('#chrx').onclick = () => chRecStop(false);
+  $('#chrs').onclick = () => chRecStop(true);
+  if (window.matchMedia('(min-width:600px)').matches) setTimeout(() => ta.focus(), 30);
+}
+function chTray(kind) {
+  const tr = $('#chtray'); if (!tr) return;
+  CH.tray = CH.tray === kind ? null : kind;
+  tr.hidden = !CH.tray;
+  if (CH.tray === 'emoji') {
+    tr.className = 'tray emo';
+    tr.innerHTML = CH_EMOJI.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join('');
+    tr.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => {
+      const ta = $('#cht'), s = ta.selectionStart ?? ta.value.length, t = ta.selectionEnd ?? s;
+      ta.value = ta.value.slice(0, s) + b.dataset.e + ta.value.slice(t);
+      ta.selectionStart = ta.selectionEnd = s + b.dataset.e.length;
+      ta.dispatchEvent(new Event('input'));
+    }));
+  } else if (CH.tray === 'sticker') {
+    tr.className = 'tray stks';
+    tr.innerHTML = CH_STICKERS.map(([e, t], i) => `<button type="button" data-s="${i}"><span class="e">${e}</span><span class="c">${esc(t)}</span></button>`).join('');
+    tr.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { const [e, t] = CH_STICKERS[b.dataset.s]; chTray(null); chPost({ kind: 'sticker', body: e + '|' + t }); }));
   }
-  const box = $('#chm'); box.scrollTop = box.scrollHeight;
+}
+async function chPost(extra) {
+  const row = Object.assign({ user_id: CH.with, body: '', sender: ME.id, from_admin: isAdmin(), kind: 'text' }, extra);
+  const { data, error } = await sb.from('support_messages').insert(row).select().single();
+  if (error) { chRenderMsgs('ส่งไม่สำเร็จ: ' + error.message); return false; }
+  if (!CH.msgs.some((x) => x.id === data.id)) CH.msgs.push(data);
+  chRenderMsgs();
+  return true;
 }
 async function chSend() {
   const ta = $('#cht'); const text = (ta.value || '').trim();
   if (!text || !CH.with || $('#chs').disabled) return;
   $('#chs').disabled = true;
-  const row = { user_id: CH.with, body: text, sender: ME.id, from_admin: isAdmin() };
-  const { data, error } = await sb.from('support_messages').insert(row).select().single();
-  if (error) { const b = $('#chs'); if (b) b.disabled = false; return chDraw('ส่งไม่สำเร็จ: ' + error.message); }
-  ta.value = '';
-  if (!CH.msgs.some((x) => x.id === data.id)) CH.msgs.push(data);
-  chDraw();
+  const ok = await chPost({ body: text });
+  const b = $('#chs'); if (b) b.disabled = false;
+  if (ok) { ta.value = ''; ta.style.height = 'auto'; ta.dispatchEvent(new Event('input')); }
+}
+async function chUpload(files, kindOverride) {
+  for (const f of files) {
+    if (f.size > CH_MAX) { chRenderMsgs(`"${f.name}" ใหญ่เกิน 10 MB`); continue; }
+    const kind = kindOverride || (/^image\//.test(f.type) ? 'image' : 'file');
+    const ext = ((f.name || '').match(/\.([a-z0-9]{1,8})$/i) || [, kind === 'voice' ? 'webm' : 'bin'])[1].toLowerCase();
+    const path = `${CH.with}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    CH.busy = kind === 'voice' ? 'กำลังส่งข้อความเสียง…' : `กำลังส่ง ${f.name || 'ไฟล์'}…`; chRenderMsgs();
+    const up = await sb.storage.from('chat').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+    CH.busy = false;
+    if (up.error) { chRenderMsgs('อัปโหลดไม่สำเร็จ: ' + up.error.message); continue; }
+    await chPost({ kind, file_path: path, file_name: f.name || (kind === 'voice' ? 'ข้อความเสียง' : 'ไฟล์'), file_size: f.size, file_type: f.type || null });
+  }
+}
+async function chRecStart() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) return chRenderMsgs('เครื่องนี้อัดเสียงในเว็บไม่ได้');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { return chRenderMsgs('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน'); }
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = []; const t0 = Date.now();
+  CH.rec = { mr, stream, chunks, send: false, timer: null };
+  mr.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
+  mr.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop()); clearInterval(CH.rec && CH.rec.timer);
+    const send = CH.rec && CH.rec.send; CH.rec = null;
+    if ($('#chrec')) { $('#chrec').hidden = true; $('#chf').hidden = false; }
+    if (!send || !chunks.length) return;
+    const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
+    const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+    const file = new File([new Blob(chunks, { type: mime })], `ข้อความเสียง.${ext}`, { type: mime });
+    chUpload([file], 'voice');
+  };
+  mr.start();
+  chTray(null); $('#chf').hidden = true; $('#chrec').hidden = false;
+  const tick = () => { const s = Math.floor((Date.now() - t0) / 1000); if ($('#chrt')) $('#chrt').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (s >= 120) chRecStop(true); };
+  tick(); CH.rec.timer = setInterval(tick, 500);
+}
+function chRecStop(send) {
+  if (!CH.rec) return;
+  CH.rec.send = send;
+  if (CH.rec.mr.state !== 'inactive') CH.rec.mr.stop();
 }
 document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fab')) chOpen(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CH.open) chClose(); });
