@@ -141,7 +141,10 @@ function grouped(list, render) {
 }
 const isAdmin = () => adminOn(PROFILE);
 const isOwner = () => !!(PROFILE && PROFILE.is_owner);
-const adminText = (p) => (p.is_owner ? 'เจ้าของระบบ' : 'แอดมิน') + (p.admin_until ? ' ถึง ' + fmtDay(p.admin_until) : ' (ตลอด)');
+const roleOf = (p) => (p.is_owner ? 'owner' : adminOn(p) ? 'admin' : 'member');
+const ROLE = { owner: 'เจ้าของระบบ', admin: 'แอดมิน', member: 'สมาชิกทั่วไป' };
+const rolePill = (p) => `<span class="pill role-${roleOf(p)}">${ROLE[roleOf(p)]}</span>`;
+const adminText = (p) => 'สิทธิ์แอดมิน' + (p.admin_until ? 'ถึง ' + fmtDay(p.admin_until) : 'ตลอด');
 boot();
 
 document.addEventListener('click', (e) => {
@@ -1125,7 +1128,7 @@ function newPassView() {
 function accountView() {
   $('#app').innerHTML = `<h1>บัญชีของฉัน</h1>
     <div class="card"><b>${esc(PROFILE.full_name || '')}</b><div class="small muted">${esc(ME.email)}${PROFILE.phone ? ' · ' + esc(PROFILE.phone) : ''}</div>
-      ${isAdmin() ? `<span class="pill ok" style="margin:6px 0 0">${esc(adminText(PROFILE))}</span>` : ''}</div>
+      <div style="margin-top:6px">${rolePill(PROFILE)}${isAdmin() ? ` <span class="small muted">${esc(adminText(PROFILE))}</span>` : ''}</div></div>
     <h2 class="sec-h">สิทธิ์การใช้งาน</h2>
     ${courses(SHEETS).map((c) => {
       const sh = SHEETS.filter((s) => s.course === c), ok = sh.filter((s) => s.allowed), i = cinfo(c);
@@ -1158,13 +1161,13 @@ async function adminView(tab) {
   const label = { pending: ['รออนุมัติ', 'warn'], expired: ['หมดอายุ', 'fail'], active: ['ใช้งานอยู่', 'pass'], admin: ['แอดมิน', 'muted'] };
   const cnt = (k) => users.filter((x) => x.st === k).length;
   $('#app').innerHTML = `<h1>จัดการสมาชิก</h1>${ADMIN_TABS('users')}
-    <p class="small muted">ทั้งหมด ${users.length} คน · รออนุมัติ ${cnt('pending')} · ใช้งานอยู่ ${cnt('active')} · หมดอายุ ${cnt('expired')}</p>
+    <p class="small muted">ทั้งหมด ${users.length} คน · รออนุมัติ ${cnt('pending')} · ใช้งานอยู่ ${cnt('active')} · หมดอายุ ${cnt('expired')} · แอดมิน ${cnt('admin')}</p>
     <input id="q" class="search" placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร">
     <div id="ul">${users.map((x, i) => {
       const until = x.active.length ? x.active.reduce((m, r) => (r.expires_at > m ? r.expires_at : m), x.active[0].expires_at) : null;
       const adm = x.u.is_admin ? (adminOn(x.u) ? adminText(x.u) : 'แอดมินหมดอายุเมื่อ ' + fmtDay(x.u.admin_until)) : '';
       return `<button class="topic urow" data-i="${i}" data-s="${esc(((x.u.full_name || '') + ' ' + (x.u.email || '') + ' ' + (x.u.phone || '')).toLowerCase())}"><span style="flex:1">
-        <b>${esc(x.u.full_name || '(ไม่ระบุชื่อ)')}</b> <span class="pill st-${x.st}">${label[x.st][0]}</span>
+        <b>${esc(x.u.full_name || '(ไม่ระบุชื่อ)')}</b> ${rolePill(x.u)}${x.st !== 'admin' ? ` <span class="pill st-${x.st}">${label[x.st][0]}</span>` : ''}
         <div class="meta">${esc(x.u.email || '')}${x.u.phone ? ' · ' + esc(x.u.phone) : ''}</div>
         <div class="meta">สมัคร ${fmtDay(x.u.created_at)}${x.active.length ? ` · เปิด ${x.active.length} ชุด ถึง ${untilDay(until)}` : ''}${adm ? ' · ' + esc(adm) : ''}</div></span><span>›</span></button>`;
     }).join('') || '<div class="card empty">ยังไม่มีสมาชิก</div>'}</div>`;
@@ -1174,9 +1177,9 @@ async function adminView(tab) {
 function grantModal(x) {
   const now = Date.now();
   const has = (sh) => x.acc.find((r) => r.sheet === sh);
-  openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)}</h2>
+  openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)} ${rolePill(x.u)}</h2>
     <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
-    ${adminOn(x.u) ? `<p class="small">บัญชีนี้เป็น${esc(adminText(x.u))} เปิดได้ทุกชุดอยู่แล้ว</p>` : x.u.is_admin ? `<p class="small fail">สิทธิ์แอดมินหมดอายุเมื่อ ${fmtDay(x.u.admin_until)}</p>` : ''}
+    ${adminOn(x.u) ? `<p class="small">บัญชีนี้มี${esc(adminText(x.u))} เปิดได้ทุกชุดอยู่แล้ว</p>` : x.u.is_admin ? `<p class="small fail">สิทธิ์แอดมินหมดอายุเมื่อ ${fmtDay(x.u.admin_until)}</p>` : ''}
     <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกทั้งหมด</button></div>
     ${courses(SHEETS).map((c) => `<div class="spread grp"><b>${esc(courseName(c))}</b><button class="btn ghost allc" data-c="${esc(c)}" style="min-height:32px;padding:2px 10px">เลือกทั้งวิชา</button></div>` + SHEETS.filter((s) => s.course === c).map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
       return `<label class="opt"><input type="checkbox" class="gs" data-c="${esc(s.course)}" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${lab(s)}
