@@ -26,7 +26,7 @@ let ME = null, PROFILE = null, ACCESS = [];
 let STORE = 'exb.v1';
 let S = defaults();
 let timerId = null;
-const AI = { open: false, busy: false, msgs: [] };   // แชต AI มุมขวาล่าง
+const CH = { open: false, busy: false, msgs: [], inbox: [], with: null, unread: 0, sub: null };   // กล่องข้อความ สมาชิก <-> แอดมิน
 const CFG = window.EXB_CONFIG || {};
 const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
 
@@ -70,6 +70,7 @@ async function boot() {
 }
 async function enter(session) {
   ME = session ? session.user : null;
+  chStop();
   if (!ME) { PROFILE = null; ACCESS = []; SHEETS = []; DATA = { questions: [], note: '' }; Q = {}; TRIAL = null; renderTop(); return startRouting(); }
   $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อมูลสมาชิก…</p>';
   STORE = 'exb.v1.' + ME.id; S = load();
@@ -111,6 +112,7 @@ async function enter(session) {
   }
   renderTop();
   startRouting();
+  chStart();
 }
 function startRouting() {
   if (!routed) { window.addEventListener('hashchange', route); routed = true; }
@@ -509,8 +511,8 @@ function renderNav(name) {
   const tn = $('#tnav'), ft = $('#sfoot'), fab = $('#fab');
   const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
   if (ft) { ft.hidden = focus; if (!focus && !ft.innerHTML) ft.innerHTML = footHtml(); }
-  if (fab) fab.hidden = focus || AI.open;
-  if (focus && AI.open) aiClose();
+  if (fab) fab.hidden = focus || CH.open;
+  if (focus && CH.open) chClose();
   document.body.classList.toggle('focus', focus);
   if (!tn) return;
   if (focus) { tn.innerHTML = ''; return; }
@@ -1310,67 +1312,125 @@ function openModal(html) {
 function closeModal() { const m = $('#modal'); if (m) m.remove(); }
 
 
-/* ---------- AI chat (ปุ่มมุมขวาล่าง) ---------- */
-const AI_KEY = 'exb.ai.v1';
-const AI_SUGGEST = ['หนังสือราชการมีกี่ชนิด', 'สมัครสมาชิกแล้วใช้งานได้เมื่อไร', 'ช่วยวางแผนอ่านสอบภาค ข. 30 วัน', 'ความผิดฐานลักทรัพย์ต่างจากยักยอกอย่างไร'];
-try { AI.msgs = JSON.parse(sessionStorage.getItem(AI_KEY)) || []; } catch (e) {}
-const aiSave = () => { try { sessionStorage.setItem(AI_KEY, JSON.stringify(AI.msgs.slice(-30))); } catch (e) {} };
-const aiFmt = (t) => fmt(t).replace(/\n/g, '<br>');
-function aiOpen() {
-  const el = $('#aichat'); if (!el) return;
-  AI.open = true; el.hidden = false;
-  const fab = $('#fab'); if (fab) { fab.hidden = true; fab.setAttribute('aria-expanded', 'true'); }
-  if (!el.innerHTML) {
-    el.innerHTML = `<div class="ah"><img src="logo.jpg" alt=""><div><b>น้องหมี ผู้ช่วย AI</b><small>ถามเนื้อหาสอบ ข้อสอบ หรือการใช้เว็บ</small></div>
-      <button class="x" type="button" id="aix" aria-label="ปิดแชต">${ic('x', 22)}</button></div>
-      <div class="am" id="aim" aria-live="polite"></div>
-      <form id="aif"><textarea id="ait" rows="1" maxlength="1500" placeholder="พิมพ์คำถาม…" aria-label="พิมพ์คำถาม"></textarea>
-      <button type="submit" id="ais" aria-label="ส่ง">${ic('send', 20)}</button></form>
-      <div class="af">AI อาจตอบผิดได้ ตรวจกับตัวบทจริงเสมอ · เรื่องสมัคร/ต่ออายุ <a href="${LINE_URL}" target="_blank" rel="noopener">ทัก LINE แอดมิน</a></div>`;
-    $('#aix').onclick = aiClose;
-    const ta = $('#ait');
-    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend(); } });
-    $('#aif').onsubmit = (e) => { e.preventDefault(); aiSend(); };
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') aiClose(); });
+/* ---------- กล่องข้อความ สมาชิก <-> แอดมิน (ปุ่มมุมขวาล่าง) ---------- */
+const chTime = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const chText = (t) => esc(t).replace(/\n/g, '<br>');
+function chBadge() {
+  const fab = $('#fab'); if (!fab) return;
+  let b = fab.querySelector('.badge');
+  if (!CH.unread) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('b'); b.className = 'badge'; fab.appendChild(b); }
+  b.textContent = CH.unread > 99 ? '99+' : CH.unread;
+}
+async function chCount() {
+  if (!ME || !sb) { CH.unread = 0; return chBadge(); }
+  if (isAdmin()) {
+    const { data } = await sb.rpc('support_inbox');
+    CH.inbox = data || []; CH.unread = CH.inbox.reduce((n, x) => n + (x.unread || 0), 0);
+  } else {
+    const { count } = await sb.from('support_messages').select('id', { count: 'exact', head: true }).eq('user_id', ME.id).eq('from_admin', true).eq('seen', false);
+    CH.unread = count || 0;
   }
-  aiDraw();
-  setTimeout(() => $('#ait') && $('#ait').focus(), 50);
+  chBadge();
 }
-function aiClose() {
-  AI.open = false;
-  const el = $('#aichat'); if (el) el.hidden = true;
-  const fab = $('#fab'); if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.hidden = document.body.classList.contains('focus'); fab.focus(); }
+function chStart() {
+  if (!sb || !ME) return;
+  chCount();
+  CH.sub = sb.channel('support-' + ME.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, (ev) => chIncoming(ev.new))
+    .subscribe();
 }
-function aiDraw(err) {
-  const box = $('#aim'); if (!box) return;
-  const hi = `<div class="mb bot">สวัสดีครับ น้องหมีเอง 🐻 ถามเรื่องเนื้อหาสอบ ให้อธิบายข้อสอบ ช่วยวางแผนอ่าน หรือถามวิธีใช้เว็บก็ได้ครับ</div>`;
-  const sg = AI.msgs.length ? '' : `<div class="sg">${AI_SUGGEST.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`;
-  box.innerHTML = hi + sg + AI.msgs.map((m) => `<div class="mb ${m.role === 'user' ? 'me' : 'bot'}">${aiFmt(m.content)}</div>`).join('')
-    + (AI.busy ? '<div class="mb bot typing" aria-label="กำลังพิมพ์"><i></i><i></i><i></i></div>' : '')
-    + (err ? `<div class="mb err">${esc(err)}</div>` : '');
-  box.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { $('#ait').value = b.dataset.q; aiSend(); }));
-  const sb2 = $('#ais'); if (sb2) sb2.disabled = AI.busy;
-  box.scrollTop = box.scrollHeight;
+function chStop() {
+  if (CH.sub && sb) sb.removeChannel(CH.sub);
+  CH.sub = null; CH.msgs = []; CH.inbox = []; CH.with = null; CH.unread = 0; chBadge();
+  if (CH.open) chClose();
 }
-async function aiSend() {
-  const ta = $('#ait'); const text = (ta.value || '').trim();
-  if (!text || AI.busy) return;
-  ta.value = ''; ta.style.height = 'auto';
-  AI.msgs.push({ role: 'user', content: text }); AI.busy = true; aiSave(); aiDraw();
-  let err = '';
-  try {
-    const sess = sb ? (await sb.auth.getSession()).data.session : null;
-    const headers = { 'Content-Type': 'application/json', apikey: CFG.key };
-    if (sess) headers.Authorization = 'Bearer ' + sess.access_token;
-    const r = await fetch(CFG.url + '/functions/v1/ai-chat', { method: 'POST', headers, body: JSON.stringify({ messages: AI.msgs.slice(-12) }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.reply) err = j.error || 'AI ไม่ตอบในตอนนี้ ลองใหม่อีกครั้ง';
-    else AI.msgs.push({ role: 'assistant', content: j.reply });
-  } catch (e) { err = 'เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'; }
-  if (err) AI.msgs.pop(), (ta.value = text);
-  AI.busy = false; aiSave(); aiDraw(err);
+function chIncoming(m) {
+  const who = isAdmin() ? CH.with : ME.id;
+  if (CH.open && who && m.user_id === who) {
+    if (!CH.msgs.some((x) => x.id === m.id)) CH.msgs.push(m);
+    if (m.from_admin !== isAdmin()) sb.rpc('support_mark_seen', { p_user: m.user_id });
+    chDraw();
+  } else if (m.from_admin !== isAdmin()) {
+    if (CH.open && isAdmin() && !CH.with) chCount().then(chDraw); else { CH.unread++; chBadge(); }
+  }
 }
-document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fab')) aiOpen(); });
+function chOpen() {
+  const el = $('#chat'); if (!el) return;
+  CH.open = true; el.hidden = false;
+  const fab = $('#fab'); if (fab) { fab.hidden = true; fab.setAttribute('aria-expanded', 'true'); }
+  if (!ME) { CH.with = null; return chDraw(); }
+  if (isAdmin()) { CH.with = null; chDraw(); chCount().then(chDraw); }
+  else chLoad(ME.id);
+}
+function chClose() {
+  CH.open = false;
+  const el = $('#chat'); if (el) el.hidden = true;
+  const fab = $('#fab'); if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.hidden = document.body.classList.contains('focus'); }
+}
+async function chLoad(uid) {
+  CH.with = uid; CH.msgs = []; CH.busy = true; chDraw();
+  const { data, error } = await sb.from('support_messages').select('*').eq('user_id', uid).order('created_at').limit(300);
+  CH.busy = false; CH.msgs = data || [];
+  chDraw(error && 'โหลดข้อความไม่สำเร็จ ลองใหม่อีกครั้ง');
+  await sb.rpc('support_mark_seen', { p_user: uid });
+  chCount();
+}
+function chDraw(err) {
+  const el = $('#chat'); if (!el || !CH.open) return;
+  const admin = ME && isAdmin();
+  const peer = admin && CH.with ? CH.inbox.find((x) => x.user_id === CH.with) : null;
+  const title = !admin ? 'ข้อความถึงแอดมิน' : CH.with ? esc((peer && (peer.full_name || peer.email)) || 'สมาชิก') : 'กล่องข้อความสมาชิก';
+  const sub = !admin ? 'แอดมินจะตอบกลับในกล่องนี้' : CH.with ? esc((peer && peer.email) || '') : `${CH.inbox.length} บทสนทนา`;
+  const back = admin && CH.with ? `<button class="x" type="button" id="chb" aria-label="กลับไปกล่องข้อความ">${ic('back', 22)}</button>` : `<img src="logo.jpg" alt="">`;
+  let body = '', form = '';
+  if (!ME) {
+    body = `<div class="cm-empty"><b>เข้าสู่ระบบเพื่อส่งข้อความหาแอดมิน</b><p>ถามเรื่องสมัคร เปิดวิชา ต่ออายุ หรือแจ้งข้อสอบผิดได้ในกล่องนี้ แอดมินจะตอบกลับในเว็บ</p>
+      <div class="row" style="justify-content:center"><a class="btn pri" href="#login">เข้าสู่ระบบ</a><a class="btn" href="#register">สมัครสมาชิก</a></div>
+      <p class="small">หรือทัก <a href="${LINE_URL}" target="_blank" rel="noopener">LINE ${esc(CONTACT.line)}</a></p></div>`;
+  } else if (admin && !CH.with) {
+    body = CH.inbox.length ? CH.inbox.map((x) => `<button class="cm-row${x.unread ? ' new' : ''}" type="button" data-u="${esc(x.user_id)}">
+        <span class="t"><b>${esc(x.full_name || x.email || 'สมาชิก')}</b><small>${chTime(x.last_at)}</small></span>
+        <span class="p">${x.last_from_admin ? 'คุณ: ' : ''}${esc(String(x.last_body).slice(0, 80))}</span>${x.unread ? `<i>${x.unread}</i>` : ''}</button>`).join('')
+      : '<div class="cm-empty"><p>ยังไม่มีข้อความจากสมาชิก</p></div>';
+  } else {
+    const mine = (m) => m.from_admin === !!admin;
+    body = (admin ? '' : `<div class="mb sys">ส่งข้อความถึงแอดมินได้เลย เช่น สมัคร เปิดวิชา ต่ออายุ หรือแจ้งข้อสอบผิด แอดมินจะตอบกลับในกล่องนี้</div>`)
+      + CH.msgs.map((m) => `<div class="mb ${mine(m) ? 'me' : 'them'}">${!admin && m.from_admin ? '<small class="who">แอดมิน</small>' : ''}${chText(m.body)}<small class="tm">${chTime(m.created_at)}${mine(m) && m.seen ? ' · อ่านแล้ว' : ''}</small></div>`).join('')
+      + (CH.busy ? '<div class="mb sys">กำลังโหลด…</div>' : '');
+    form = `<form id="chf"><textarea id="cht" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ…" aria-label="พิมพ์ข้อความ"></textarea>
+      <button type="submit" id="chs" aria-label="ส่ง">${ic('send', 20)}</button></form>`;
+  }
+  const keep = $('#cht') ? $('#cht').value : '';
+  el.innerHTML = `<div class="ah">${back}<div><b>${title}</b><small>${sub}</small></div>
+      <button class="x" type="button" id="chx" aria-label="ปิด">${ic('x', 22)}</button></div>
+    <div class="am" id="chm" aria-live="polite">${body}${err ? `<div class="mb err">${esc(err)}</div>` : ''}</div>${form}`;
+  $('#chx').onclick = chClose;
+  if ($('#chb')) $('#chb').onclick = () => { CH.with = null; chDraw(); chCount().then(chDraw); };
+  el.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => chLoad(b.dataset.u)));
+  el.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', chClose));
+  const ta = $('#cht');
+  if (ta) {
+    ta.value = keep;
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(min-width:600px)').matches) { e.preventDefault(); chSend(); } });
+    $('#chf').onsubmit = (e) => { e.preventDefault(); chSend(); };
+    setTimeout(() => ta.focus(), 30);
+  }
+  const box = $('#chm'); box.scrollTop = box.scrollHeight;
+}
+async function chSend() {
+  const ta = $('#cht'); const text = (ta.value || '').trim();
+  if (!text || !CH.with || $('#chs').disabled) return;
+  $('#chs').disabled = true;
+  const row = { user_id: CH.with, body: text, sender: ME.id, from_admin: isAdmin() };
+  const { data, error } = await sb.from('support_messages').insert(row).select().single();
+  if (error) { const b = $('#chs'); if (b) b.disabled = false; return chDraw('ส่งไม่สำเร็จ: ' + error.message); }
+  ta.value = '';
+  if (!CH.msgs.some((x) => x.id === data.id)) CH.msgs.push(data);
+  chDraw();
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fab')) chOpen(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && CH.open) chClose(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
