@@ -421,3 +421,5 @@ body.focus #usr .outl{display:none}
 @media (max-width:600px){main{padding-bottom:84px}}
 .gcard,.gcard.short{min-height:0;padding-top:82px}
 @media (max-width:440px){.gcard,.gcard.short{padding-top:74px}}
+.logo{object-fit:cover;display:block;padding:0;border:2px solid var(--gold);background:var(--gold)}
+.topbar .logo{width:42px;height:42px;border-radius:12px}

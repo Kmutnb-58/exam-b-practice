@@ -353,7 +353,7 @@ function lineBtn(label) {
   return `<a class="btn line" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 20)}${label || 'แอดไลน์แอดมิน'}</a>`;
 }
 function contactView() {
-  const who = ME ? `ชื่อ: ${(PROFILE && PROFILE.full_name) || '-'}\nอีเมลที่สมัคร: ${ME.email}\nเรื่อง: ` : 'สวัสดีครับ/ค่ะ สนใจสมัครห้องฝึกข้อสอบ\nชื่อ: \nอีเมล: \nวิชาที่สนใจ: ';
+  const who = ME ? `ชื่อ: ${(PROFILE && PROFILE.full_name) || '-'}\nอีเมลที่สมัคร: ${ME.email}\nเรื่อง: ` : 'สวัสดีครับ/ค่ะ สนใจสมัครห้องฝึกหมีน้อย\nชื่อ: \nอีเมล: \nวิชาที่สนใจ: ';
   $('#app').innerHTML = `
     <section class="hero3 sm"><span class="tag2"><b>ติดต่อ</b><span>แอดมิน</span></span>
       <h1 class="hxl">มีคำถาม? <mark>ทักแอดมินได้เลย</mark></h1>
@@ -526,13 +526,13 @@ function renderAnnounce() {
 }
 function footHtml() {
   return `<div class="f-in">
-    <div class="f-b"><div class="sb"><span class="logo sm" aria-hidden="true">ข</span><b>ห้องฝึก<em>ข้อสอบ</em></b></div>
+    <div class="f-b"><div class="sb"><img class="logo sm" src="logo.jpg" alt=""><b>ห้องฝึก<em>หมีน้อย</em></b></div>
       <p>ชีทสรุปอ่านแทนต้นฉบับ ข้อสอบแนวพร้อมเฉลยทุกข้อ และสอบจับเวลาเสมือนจริง สำหรับสอบภาค ข. และวิชา มสธ.</p></div>
     <div><h4>เมนู</h4><a href="#home">หน้าแรก</a><a href="#trial">ลองฟรี ${TRIAL_N} ข้อ</a><a href="#exam">สอบจับเวลา</a><a href="#wrong">ทวนข้อผิด</a><a href="#history">ประวัติคะแนน</a></div>
     <div><h4>ช่วยเหลือ</h4><a href="#contact">ติดต่อแอดมิน</a><a href="#register">สมัครสมาชิก</a><a href="#login">เข้าสู่ระบบ</a><a href="#account">สิทธิ์การใช้งาน</a></div>
     <div><h4>ติดต่อเรา</h4><div class="chips"><a class="chip" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 16)}LINE: ${esc(CONTACT.line)}</a></div>
       <p class="f-note">ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง</p></div>
-  </div><div class="f-c">© ${new Date().getFullYear() + 543} ห้องฝึกข้อสอบ</div>`;
+  </div><div class="f-c">© ${new Date().getFullYear() + 543} ห้องฝึกหมีน้อย</div>`;
 }
 
 /* ---------- topic practice ---------- */
@@ -1051,7 +1051,7 @@ function authView(mode) {
       </div>
       <div class="col">
         <section class="feat">
-          <div class="feat-h"><span class="pilly">ห้องฝึกข้อสอบ</span><div class="big-t">ภาค ข.</div><p>ชีทสรุป ข้อสอบแนว และสอบจับเวลา ครบในที่เดียว ใช้ได้ทั้งมือถือและคอม</p></div>
+          <div class="feat-h"><span class="pilly">ห้องฝึกหมีน้อย</span><div class="big-t">ภาค ข.</div><p>ชีทสรุป ข้อสอบแนว และสอบจับเวลา ครบในที่เดียว ใช้ได้ทั้งมือถือและคอม</p></div>
           <div class="feat-b"><h3>ได้อะไรบ้าง</h3>
             <ol class="nlist">
               <li><i>1</i><div><b>ชีทสรุปอ่านแทนต้นฉบับ</b><span>อ่านบนมือถือ มีแฟลชการ์ดและ PDF</span></div></li>
