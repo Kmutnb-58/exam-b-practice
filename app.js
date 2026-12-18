@@ -26,6 +26,7 @@ let ME = null, PROFILE = null, ACCESS = [];
 let STORE = 'exb.v1';
 let S = defaults();
 let timerId = null;
+const AI = { open: false, busy: false, msgs: [] };   // แชต AI มุมขวาล่าง
 const CFG = window.EXB_CONFIG || {};
 const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
 
@@ -217,6 +218,7 @@ const IC = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 14l2 2 4-4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
 };
 const ic = (k, n = 22, sw = 2) => `<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
 const present = () => new Set(SHEETS.map((s) => s.course));
@@ -507,7 +509,8 @@ function renderNav(name) {
   const tn = $('#tnav'), ft = $('#sfoot'), fab = $('#fab');
   const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
   if (ft) { ft.hidden = focus; if (!focus && !ft.innerHTML) ft.innerHTML = footHtml(); }
-  if (fab) fab.hidden = focus;
+  if (fab) fab.hidden = focus || AI.open;
+  if (focus && AI.open) aiClose();
   document.body.classList.toggle('focus', focus);
   if (!tn) return;
   if (focus) { tn.innerHTML = ''; return; }
@@ -1305,5 +1308,69 @@ function openModal(html) {
   document.body.appendChild(bg);
 }
 function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+
+
+/* ---------- AI chat (ปุ่มมุมขวาล่าง) ---------- */
+const AI_KEY = 'exb.ai.v1';
+const AI_SUGGEST = ['หนังสือราชการมีกี่ชนิด', 'สมัครสมาชิกแล้วใช้งานได้เมื่อไร', 'ช่วยวางแผนอ่านสอบภาค ข. 30 วัน', 'ความผิดฐานลักทรัพย์ต่างจากยักยอกอย่างไร'];
+try { AI.msgs = JSON.parse(sessionStorage.getItem(AI_KEY)) || []; } catch (e) {}
+const aiSave = () => { try { sessionStorage.setItem(AI_KEY, JSON.stringify(AI.msgs.slice(-30))); } catch (e) {} };
+const aiFmt = (t) => fmt(t).replace(/\n/g, '<br>');
+function aiOpen() {
+  const el = $('#aichat'); if (!el) return;
+  AI.open = true; el.hidden = false;
+  const fab = $('#fab'); if (fab) { fab.hidden = true; fab.setAttribute('aria-expanded', 'true'); }
+  if (!el.innerHTML) {
+    el.innerHTML = `<div class="ah"><img src="logo.jpg" alt=""><div><b>น้องหมี ผู้ช่วย AI</b><small>ถามเนื้อหาสอบ ข้อสอบ หรือการใช้เว็บ</small></div>
+      <button class="x" type="button" id="aix" aria-label="ปิดแชต">${ic('x', 22)}</button></div>
+      <div class="am" id="aim" aria-live="polite"></div>
+      <form id="aif"><textarea id="ait" rows="1" maxlength="1500" placeholder="พิมพ์คำถาม…" aria-label="พิมพ์คำถาม"></textarea>
+      <button type="submit" id="ais" aria-label="ส่ง">${ic('send', 20)}</button></form>
+      <div class="af">AI อาจตอบผิดได้ ตรวจกับตัวบทจริงเสมอ · เรื่องสมัคร/ต่ออายุ <a href="${LINE_URL}" target="_blank" rel="noopener">ทัก LINE แอดมิน</a></div>`;
+    $('#aix').onclick = aiClose;
+    const ta = $('#ait');
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend(); } });
+    $('#aif').onsubmit = (e) => { e.preventDefault(); aiSend(); };
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') aiClose(); });
+  }
+  aiDraw();
+  setTimeout(() => $('#ait') && $('#ait').focus(), 50);
+}
+function aiClose() {
+  AI.open = false;
+  const el = $('#aichat'); if (el) el.hidden = true;
+  const fab = $('#fab'); if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.hidden = document.body.classList.contains('focus'); fab.focus(); }
+}
+function aiDraw(err) {
+  const box = $('#aim'); if (!box) return;
+  const hi = `<div class="mb bot">สวัสดีครับ น้องหมีเอง 🐻 ถามเรื่องเนื้อหาสอบ ให้อธิบายข้อสอบ ช่วยวางแผนอ่าน หรือถามวิธีใช้เว็บก็ได้ครับ</div>`;
+  const sg = AI.msgs.length ? '' : `<div class="sg">${AI_SUGGEST.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>`;
+  box.innerHTML = hi + sg + AI.msgs.map((m) => `<div class="mb ${m.role === 'user' ? 'me' : 'bot'}">${aiFmt(m.content)}</div>`).join('')
+    + (AI.busy ? '<div class="mb bot typing" aria-label="กำลังพิมพ์"><i></i><i></i><i></i></div>' : '')
+    + (err ? `<div class="mb err">${esc(err)}</div>` : '');
+  box.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { $('#ait').value = b.dataset.q; aiSend(); }));
+  const sb2 = $('#ais'); if (sb2) sb2.disabled = AI.busy;
+  box.scrollTop = box.scrollHeight;
+}
+async function aiSend() {
+  const ta = $('#ait'); const text = (ta.value || '').trim();
+  if (!text || AI.busy) return;
+  ta.value = ''; ta.style.height = 'auto';
+  AI.msgs.push({ role: 'user', content: text }); AI.busy = true; aiSave(); aiDraw();
+  let err = '';
+  try {
+    const sess = sb ? (await sb.auth.getSession()).data.session : null;
+    const headers = { 'Content-Type': 'application/json', apikey: CFG.key };
+    if (sess) headers.Authorization = 'Bearer ' + sess.access_token;
+    const r = await fetch(CFG.url + '/functions/v1/ai-chat', { method: 'POST', headers, body: JSON.stringify({ messages: AI.msgs.slice(-12) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.reply) err = j.error || 'AI ไม่ตอบในตอนนี้ ลองใหม่อีกครั้ง';
+    else AI.msgs.push({ role: 'assistant', content: j.reply });
+  } catch (e) { err = 'เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'; }
+  if (err) AI.msgs.pop(), (ta.value = text);
+  AI.busy = false; aiSave(); aiDraw(err);
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fab')) aiOpen(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
