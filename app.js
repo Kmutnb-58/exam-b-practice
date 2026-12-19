@@ -542,7 +542,7 @@ function renderAnnounce() {
 function footHtml() {
   return `<div class="f-in">
     <div class="f-b"><div class="sb"><img class="logo sm" src="logo.jpg" alt=""><b>ห้องฝึก<em>หมีน้อย</em></b></div>
-      <p>ชีทสรุปอ่านแทนต้นฉบับ ข้อสอบแนวพร้อมเฉลยทุกข้อ และสอบจับเวลาเสมือนจริง สำหรับสอบภาค ข. และวิชา มสธ.</p></div>
+      <p>ชีทสรุปอ่านแทนต้นฉบับ ข้อสอบแนวพร้อมเฉลยทุกข้อ และสอบจับเวลาเสมือนจริง สำหรับสอบภาค ข.</p></div>
     <div><h4>เมนู</h4><a href="#home">หน้าแรก</a><a href="#trial">ลองฟรี ${TRIAL_N} ข้อ</a><a href="#exam">สอบจับเวลา</a><a href="#wrong">ทวนข้อผิด</a><a href="#history">ประวัติคะแนน</a></div>
     <div><h4>ช่วยเหลือ</h4><a href="#contact">ติดต่อแอดมิน</a><a href="#register">สมัครสมาชิก</a><a href="#login">เข้าสู่ระบบ</a><a href="#account">สิทธิ์การใช้งาน</a></div>
     <div><h4>ติดต่อเรา</h4><div class="chips"><a class="chip" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 16)}LINE: ${esc(CONTACT.line)}</a></div>
@@ -1044,7 +1044,7 @@ function bindPdf() {
 function authView(mode) {
   $('#app').innerHTML = `
     <section class="hero3">
-      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span><span class="hmeta">ภาค ข. กรมสรรพสามิต · สำนักงานอัยการสูงสุด · มสธ. นิติศาสตร์</span></div>
+      <div class="hrow"><span class="tag2"><b>ซ้อมก่อน</b><span>ได้เปรียบกว่า</span></span><span class="hmeta">ภาค ข. กรมสรรพสามิต · สำนักงานอัยการสูงสุด</span></div>
       <h1 class="hxl">ซ้อมให้เหมือนสนามจริง <mark>ก่อนถึงวันสอบ</mark></h1>
       <p class="lead">ชีทสรุป + ข้อสอบแนวพร้อมเฉลยทุกข้อ + สอบจับเวลา <a class="ul" href="#trial">ลองฟรี ${TRIAL_N} ข้อ ›</a></p>
     </section>
