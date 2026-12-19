@@ -12,6 +12,8 @@ const COURSE_NAMES = {
   english: 'ภาษาอังกฤษพื้นฐาน',
 };
 const courseName = (c) => COURSE_NAMES[c] || c;
+/* สมาชิกทั่วไปเห็นเฉพาะวิชาภาค ข. ส่วน มสธ. และวิชาพื้นฐานเห็นเฉพาะแอดมิน */
+const MEMBER_COURSES = new Set(['exam-b', 'nitikorn', 'oag']);
 /* plan / combined-book entries are reading-only, not counted as a sheet */
 const isPlan = (s) => s.sheet === 'plan' || /-(plan|book)$/.test(String(s.sheet));
 const PASS = 0.6;
@@ -103,7 +105,7 @@ async function enter(session) {
         }
       }
       return s;
-    });
+    }).filter((s) => isAdmin || MEMBER_COURSES.has(s.course));
     for (const id of Object.keys(S.wrong)) if (!Q[id]) delete S.wrong[id];
     if (S.session && S.session.ids.some((id) => !Q[id])) S.session = null;
   } catch (e) {
