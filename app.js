@@ -15,6 +15,35 @@ const courseName = (c) => COURSE_NAMES[c] || c;
 /* สมาชิกทั่วไปเห็นเฉพาะวิชาภาค ข. ส่วน มสธ. และวิชาพื้นฐานเห็นเฉพาะแอดมิน */
 const MEMBER_COURSES = new Set(['exam-b', 'nitikorn', 'oag']);
 /* plan / combined-book entries are reading-only, not counted as a sheet */
+/* โฟลเดอร์ไฟล์วิชาเรียน (เก็บใน storage bucket 'pdf' ใต้ path ด้านล่าง) เพิ่มวิชาได้ตรงนี้ */
+const FILE_FOLDERS = [
+  { id: 'stou', name: 'มสธ.', kids: [
+    { course: 'stou-41215', path: 'stou/41215', name: '41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)' },
+    { course: 'stou-41216', path: 'stou/41216', name: '41216 กฎหมายอาญา' },
+    { course: 'stou-41216', path: 'stou/41216/k3', name: '41216 › เอกสารการสอนเสริมแผน ก.3', sub: 'เอกสารการสอนเสริมแผน ก.3' },
+  ] },
+];
+const folderOf = (p) => FILE_FOLDERS.flatMap((g) => g.kids).find((k) => k.path === p);
+const foldersOf = (c) => FILE_FOLDERS.flatMap((g) => g.kids).filter((k) => k.course === c);
+const FILE_MAX = 50 * 1024 * 1024;
+/* storage key ต้องเป็น ASCII เลยเก็บชื่อไฟล์ภาษาไทยแบบ base64url ไว้ในชื่อ */
+const b64u = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (t) => { try { const b = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(b, (ch) => ch.charCodeAt(0))); } catch (e) { return t; } };
+const fileKey = (path, name) => `${path}/${Date.now().toString(36)}-${b64u(name.slice(-80))}`;
+const fileLabel = (key) => { const m = String(key).match(/(?:^|\/)[0-9a-z]+-([A-Za-z0-9_-]+)$/); return m ? unb64u(m[1]) : String(key).split('/').pop(); };
+async function listFolder(path) {
+  const { data, error } = await sb.storage.from('pdf').list(path, { limit: 1000, sortBy: { column: 'name', order: 'asc' } });
+  if (error) return { error };
+  return { files: (data || []).filter((f) => f.id && f.name !== '.emptyFolderPlaceholder').map((f) => ({ key: path + '/' + f.name, name: fileLabel(f.name), size: (f.metadata && f.metadata.size) || 0 })).sort((a, b) => a.name.localeCompare(b.name, 'th', { numeric: true })) };
+}
+const fsize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+async function openStored(key) {
+  const w = window.open('', '_blank');
+  if (w) w.document.write('<p style="font-family:sans-serif;padding:20px">กำลังเปิดไฟล์…</p>');
+  const { data, error } = await sb.storage.from('pdf').createSignedUrl(key, 600);
+  if (error || !data) { if (w) w.close(); alert('เปิดไฟล์ไม่ได้ (ไม่มีสิทธิ์ หรือไฟล์ถูกลบแล้ว)'); return; }
+  if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+}
 const isPlan = (s) => s.sheet === 'plan' || /-(plan|book)$/.test(String(s.sheet));
 const PASS = 0.6;
 /* ช่องทางติดต่อแอดมิน และประกาศแถบบน (แก้ได้ตรงนี้) */
@@ -496,8 +525,10 @@ function courseView(c) {
       ${canQuiz ? gcard('topics/' + c, 'purple', 'pen', 'ฝึก', 'เลือกชุด เฉลยทันทีทีละข้อ', 'เลือกชุด') : ''}
     </div>
     ${canQuiz ? `<div style="margin-top:12px">${gcard('exam/' + c, 'navy', 'clock', 'สอบจับเวลา', 'สุ่มทุกชุด · จับเวลา · ดูคะแนนตอนส่ง', 'เริ่มสอบ', 'short')}</div>` : ''}`}
+    ${foldersOf(c).length && isAdmin() ? `<h2 class="sec-h">ไฟล์วิชาเรียน</h2><div id="cfiles"><p class="small muted">กำลังโหลด…</p></div>` : ''}
     <h2 class="sec-h">ชุดในวิชานี้</h2>
     ${sh.map((s, k) => urow(s, k)).join('')}`;
+  if ($('#cfiles')) courseFiles(c);
   $('#cw').onclick = () => {
     const ids = shuffle(quizSheets(c).flatMap((s) => s.ids).filter((id) => S.wrong[id]));
     if (!ids.length) return alert('ยังไม่มีข้อที่ผิดในวิชานี้');
@@ -507,6 +538,15 @@ function courseView(c) {
     const s = sheetOf(b.dataset.u);
     if (s.nsec || isPlan(s)) go('read/' + s.sheet); else topicModal(String(s.sheet));
   }));
+}
+async function courseFiles(c) {
+  const fs = foldersOf(c), rs = await Promise.all(fs.map((f) => listFolder(f.path))), el = $('#cfiles'); if (!el) return;
+  const err = rs.find((r) => r.error);
+  if (err) { el.innerHTML = `<p class="small fail">${esc(err.error.message)}</p>`; return; }
+  const row = (x) => `<button class="topic" data-key="${esc(x.key)}"><span style="flex:1;text-align:left"><b>${esc(x.name)}</b><div class="meta">${x.size ? fsize(x.size) : ''}</div></span>${ic('doc', 20)}</button>`;
+  el.innerHTML = rs.some((r) => r.files.length) ? fs.map((f, k) => !rs[k].files.length ? '' : (f.sub ? `<h3 class="grp">📂 ${esc(f.sub)}</h3>` : '') + rs[k].files.map(row).join('')).join('')
+    : `<p class="small muted">ยังไม่มีไฟล์ในโฟลเดอร์นี้ · <a href="#admin/content">อัปโหลดไฟล์</a></p>`;
+  el.querySelectorAll('[data-key]').forEach((b) => (b.onclick = () => openStored(b.dataset.key)));
 }
 function urow(s, k) {
   const id = String(s.sheet), n = (id.match(/(\d+)$/) || [])[1];
@@ -1262,8 +1302,39 @@ async function adminContent() {
     <div class="card"><b>2. อัปโหลด PDF</b>
       <p class="small muted">เลือกได้หลายไฟล์พร้อมกัน ชื่อไฟล์ต้องเป็น <code>sheet-1.pdf</code> … <code>sheet-7.pdf</code>, <code>sheet-plan.pdf</code> และ <code>all.pdf</code> (รวมเล่ม เปิดได้เฉพาะคนที่ได้สิทธิ์ครบทุกชีท)</p>
       <input type="file" id="pdfs" accept="application/pdf" multiple><p id="fmsg" class="small"></p>
-      <div id="flist" class="small muted"></div></div>`;
+      <div id="flist" class="small muted"></div></div>
+    <div class="card"><b>3. ไฟล์วิชาเรียน (โฟลเดอร์)</b>
+      <p class="small muted">เลือกโฟลเดอร์ แล้วเลือกไฟล์ได้หลายไฟล์พร้อมกัน ชื่อไฟล์เป็นภาษาไทยได้ (PDF, รูป, Word ฯลฯ ไม่เกิน 50 MB ต่อไฟล์) บนมือถือกดเลือกไฟล์แล้วเลือกจาก Google Drive ได้เลย</p>
+      ${FILE_FOLDERS.map((g) => `<div class="grp small" style="margin:8px 0 4px"><b>📁 ${esc(g.name)}</b></div>` + g.kids.map((k) => `<label class="opt"><input type="radio" name="fold" value="${esc(k.path)}"><span style="flex:1">📂 ${esc(k.name)}</span></label>`).join('')).join('')}
+      <input type="file" id="ffiles" multiple style="margin-top:10px" disabled><p id="ffmsg" class="small"></p>
+      <div id="fflist"></div></div>`;
   listPdfs();
+  const fold = () => (document.querySelector('input[name=fold]:checked') || {}).value;
+  const showFold = async () => {
+    const p = fold(), el = $('#fflist'); if (!p || !el) return;
+    $('#ffiles').disabled = false;
+    el.innerHTML = '<p class="small muted">กำลังโหลด…</p>';
+    const r = await listFolder(p);
+    if (r.error) { el.innerHTML = `<p class="small fail">${esc(r.error.message)}</p>`; return; }
+    el.innerHTML = `<p class="small muted" style="margin:8px 0 4px">ในโฟลเดอร์ ${esc(folderOf(p).name)}: ${r.files.length} ไฟล์</p>` + r.files.map((x) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="javascript:void 0" data-key="${esc(x.key)}">${esc(x.name)}</a><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="muted">${x.size ? fsize(x.size) : ''}</span><button class="btn ghost" data-del="${esc(x.key)}" style="min-height:28px;padding:0 8px">ลบ</button></span></div>`).join('');
+    el.querySelectorAll('[data-key]').forEach((a) => (a.onclick = () => openStored(a.dataset.key)));
+    el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      if (!confirm('ลบไฟล์ ' + fileLabel(b.dataset.del) + ' ?')) return;
+      const { error } = await sb.storage.from('pdf').remove([b.dataset.del]);
+      if (error) alert(error.message); showFold();
+    }));
+  };
+  document.querySelectorAll('input[name=fold]').forEach((x) => (x.onchange = () => { $('#ffmsg').innerHTML = ''; showFold(); }));
+  $('#ffiles').onchange = async (e) => {
+    const p = fold(), m = $('#ffmsg'), files = [...e.target.files]; if (!p || !files.length) return;
+    for (const f of files) {
+      if (f.size > FILE_MAX) { m.innerHTML += `<div class="fail">ข้าม ${esc(f.name)} (ใหญ่เกิน 50 MB)</div>`; continue; }
+      m.innerHTML += `<div>กำลังอัปโหลด ${esc(f.name)}…</div>`;
+      const { error } = await sb.storage.from('pdf').upload(fileKey(p, f.name), f, { contentType: f.type || 'application/octet-stream' });
+      m.innerHTML += error ? `<div class="fail">${esc(f.name)}: ${esc(error.message)}</div>` : `<div class="pass">✓ ${esc(f.name)}</div>`;
+    }
+    e.target.value = ''; showFold();
+  };
   $('#pack').onchange = async (e) => {
     const files = [...e.target.files]; if (!files.length) return;
     const m = $('#pmsg'); m.textContent = 'กำลังนำเข้า…'; m.className = 'small';
@@ -1297,7 +1368,7 @@ async function adminContent() {
 async function listPdfs() {
   const { data, error } = await sb.storage.from('pdf').list('', { limit: 100 });
   const el = $('#flist'); if (!el) return;
-  el.innerHTML = error ? esc(error.message) : data.length ? 'ไฟล์ในระบบ: ' + data.map((f) => esc(f.name)).join(', ') : 'ยังไม่มีไฟล์ PDF';
+  el.innerHTML = error ? esc(error.message) : data.filter((f) => f.id).length ? 'ไฟล์ในระบบ: ' + data.filter((f) => f.id).map((f) => esc(f.name)).join(', ') : 'ยังไม่มีไฟล์ PDF';
 }
 
 /* ---------- timer & modal ---------- */
