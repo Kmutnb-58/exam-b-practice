@@ -207,8 +207,8 @@ function route() {
     if (name !== 'contact' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
     pub[name](arg, arg2); window.scrollTo(0, 0); return;
   }
-  if ((name === 'admin' || name === 'files') && !isAdmin()) return go('home');
-  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, files: filesView, account: accountView, contact: contactView, trial: () => go('exam') };
+  if ((name === 'admin' || name === 'files' || name === 't41216') && !isAdmin()) return go('home');
+  const views = { t41216: t41216View, home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, files: filesView, account: accountView, contact: contactView, trial: () => go('exam') };
   renderNav(name);
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
@@ -502,6 +502,7 @@ function catView(path) {
     (gov ? `<div class="steps">${['กระทรวง', 'กรม', 'ตำแหน่ง'].map((s, i) => `<span${trail[i + 1] ? '' : ' style="background:var(--card)"'}><i>${i + 1}</i>${esc(trail[i + 1] ? trail[i + 1].name : s)}</span>`).join('')}</div>` : '') +
     (kids.length ? `<h2 class="sec-h">${esc(node.step || 'เลือก')}</h2>${kids.map((k) => gcard('cat/' + path + '.' + k.id, k.color, k.icon, esc(k.name), allCourses(k).length + (gov && !k.kids ? ' ตำแหน่ง' : ' วิชา'), 'เข้า', 'short')).join('')}` : '') +
     (cs.length ? `<h2 class="sec-h">${gov ? 'ตำแหน่งที่เปิดฝึก' : 'วิชา'}</h2>${cs.map(ccard).join('')}` : '') +
+    (isAdmin() && path === 'stou.law' ? `<h2 class="sec-h">ห้องเรียนอาจารย์</h2>${gcard('t41216', 'navy', 'cap', '⚖️ ห้องเรียนอาจารย์ 41216 กฎหมายอาญา', 'แผนที่วิชา · เช็กลิสต์มาตรา · บัตรท่องจำ · โจทย์ 20 คะแนน · ตัวบท', 'เข้าห้องเรียน', 'short')}` : '') +
     (isAdmin() && folderOf(trail[0].id) ? `<h2 class="sec-h">ไฟล์วิชาเรียน</h2>${gcard(fhash(trail[0].id), 'blue', 'book', '📁 ไฟล์วิชาเรียน ' + esc(folderOf(trail[0].id).name), esc((folderOf(trail[0].id).kids || []).map((k) => k.name).join(' · ')), 'เปิดโฟลเดอร์', 'short')}` : '');
 }
 function courseView(c) {
@@ -528,6 +529,7 @@ function courseView(c) {
       ${canQuiz ? gcard('topics/' + c, 'purple', 'pen', 'ฝึก', 'เลือกชุด เฉลยทันทีทีละข้อ', 'เลือกชุด') : ''}
     </div>
     ${canQuiz ? `<div style="margin-top:12px">${gcard('exam/' + c, 'navy', 'clock', 'สอบจับเวลา', 'สุ่มทุกชุด · จับเวลา · ดูคะแนนตอนส่ง', 'เริ่มสอบ', 'short')}</div>` : ''}`}
+    ${c === 'stou-41216' && isAdmin() ? `<div style="margin-top:12px">${gcard('t41216', 'navy', 'cap', 'ห้องเรียนอาจารย์ 41216', 'แผนที่วิชา · เช็กลิสต์มาตรา · บัตรท่องจำ · โจทย์ 20 คะแนน · ตัวบท', 'เข้าห้องเรียน', 'short')}</div>` : ''}
     ${foldersOf(c).length && isAdmin() ? `<h2 class="sec-h">ไฟล์วิชาเรียน</h2><div id="cfiles"><p class="small muted">กำลังโหลด…</p></div>` : ''}
     <h2 class="sec-h">ชุดในวิชานี้</h2>
     ${sh.map((s, k) => urow(s, k)).join('')}`;
@@ -541,6 +543,17 @@ function courseView(c) {
     const s = sheetOf(b.dataset.u);
     if (s.nsec || isPlan(s)) go('read/' + s.sheet); else topicModal(String(s.sheet));
   }));
+}
+/* ห้องเรียนอาจารย์ 41216: โหลด t41216/content.js + view.js ครั้งแรกที่เปิด แล้วให้ view.js วาดหน้า */
+let t41Loading = null;
+function t41216View(tab) {
+  const run = () => Promise.resolve(window.T41View(tab)).catch(() => { $('#app').innerHTML = '<div class="card empty">โหลดตัวบทไม่สำเร็จ ลองใหม่อีกครั้ง<br><button class="btn" onclick="location.reload()">ลองใหม่</button></div>'; });
+  if (window.T41View) return run();
+  $('#app').innerHTML = '<p class="loading">กำลังเปิดห้องเรียน…</p>';
+  const add = (src) => new Promise((ok, bad) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = bad; document.body.appendChild(el); });
+  t41Loading = t41Loading || add('t41216/content.js?v=1').then(() => add('t41216/view.js?v=1'));
+  t41Loading.then(() => { if (location.hash.slice(1).split('/')[0] === 't41216') run(); })
+    .catch(() => { t41Loading = null; $('#app').innerHTML = '<div class="card empty">เปิดห้องเรียนไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่<br><button class="btn" onclick="location.reload()">ลองใหม่</button></div>'; });
 }
 /* หน้าไฟล์วิชาเรียน: #files แสดงโฟลเดอร์บนสุด, #files/<path แบบใช้ ~ แทน /> แสดงในโฟลเดอร์ */
 const fhash = (p) => 'files/' + p.replace(/\//g, '~');
@@ -606,7 +619,7 @@ function urow(s, k) {
 function renderNav(name) {
   const nav = $('#bnav'); if (nav) nav.hidden = true;
   const tn = $('#tnav'), ft = $('#sfoot'), fab = $('#fab');
-  const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2);
+  const focus = ['quiz', 'cards', 'newpass'].includes(name) || (name === 'read' && location.hash.split('/').length > 2) || (name === 't41216' && /^#t41216\/cards\/[^/]+/.test(location.hash));
   if (ft) { ft.hidden = focus; if (!focus && !ft.innerHTML) ft.innerHTML = footHtml(); }
   if (fab) fab.hidden = focus || CH.open;
   if (focus && CH.open) chClose();
