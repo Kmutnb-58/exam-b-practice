@@ -339,8 +339,6 @@ function home() {
     <h2 class="sec-h">เลือกหมวด</h2>
     ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
     ${restC.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta, 'short')).join('')}
-    ${isAdmin() ? `<div style="margin-top:12px">${gcard('t41216', 'navy', 'cap', '⚖️ ห้องเรียนอาจารย์ 41216 กฎหมายอาญา', 'แผนที่วิชา · เช็กลิสต์มาตรา · บัตรท่องจำ · โจทย์ 20 คะแนน · ตัวบท', 'เข้าห้องเรียน', 'short')}</div>` : ''}
-    ${isAdmin() ? `<div style="margin-top:12px">${gcard('files', 'blue', 'book', '📁 ไฟล์วิชาเรียน', esc(FILE_FOLDERS.map((g) => g.name + ' ' + (g.kids || []).map((k) => k.name.split(' ')[0]).join(' · ')).join(' · ')), 'เปิด', 'short')}</div>` : ''}
     ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}
     ${faqBlock()}
     ${quoteBand()}`;
@@ -503,7 +501,9 @@ function catView(path) {
   $('#app').innerHTML = backbar(esc(trail.length === 1 && node.crumb ? node.crumb : node.name), up, crumb) +
     (gov ? `<div class="steps">${['กระทรวง', 'กรม', 'ตำแหน่ง'].map((s, i) => `<span${trail[i + 1] ? '' : ' style="background:var(--card)"'}><i>${i + 1}</i>${esc(trail[i + 1] ? trail[i + 1].name : s)}</span>`).join('')}</div>` : '') +
     (kids.length ? `<h2 class="sec-h">${esc(node.step || 'เลือก')}</h2>${kids.map((k) => gcard('cat/' + path + '.' + k.id, k.color, k.icon, esc(k.name), allCourses(k).length + (gov && !k.kids ? ' ตำแหน่ง' : ' วิชา'), 'เข้า', 'short')).join('')}` : '') +
-    (cs.length ? `<h2 class="sec-h">${gov ? 'ตำแหน่งที่เปิดฝึก' : 'วิชา'}</h2>${cs.map(ccard).join('')}` : '');
+    (cs.length ? `<h2 class="sec-h">${gov ? 'ตำแหน่งที่เปิดฝึก' : 'วิชา'}</h2>${cs.map(ccard).join('')}` : '') +
+    (isAdmin() && path === 'stou.law' ? `<h2 class="sec-h">ห้องเรียนอาจารย์</h2>${gcard('t41216', 'navy', 'cap', '⚖️ ห้องเรียนอาจารย์ 41216 กฎหมายอาญา', 'แผนที่วิชา · เช็กลิสต์มาตรา · บัตรท่องจำ · โจทย์ 20 คะแนน · ตัวบท', 'เข้าห้องเรียน', 'short')}` : '') +
+    (isAdmin() && folderOf(trail[0].id) ? `<h2 class="sec-h">ไฟล์วิชาเรียน</h2>${gcard(fhash(trail[0].id), 'blue', 'book', '📁 ไฟล์วิชาเรียน ' + esc(folderOf(trail[0].id).name), esc((folderOf(trail[0].id).kids || []).map((k) => k.name).join(' · ')), 'เปิดโฟลเดอร์', 'short')}` : '');
 }
 function courseView(c) {
   const sh = SHEETS.filter((s) => s.course === c);
@@ -562,9 +562,10 @@ async function filesView(arg) {
   if (p && !f) return go('files');
   const kids = f ? f.kids || [] : FILE_FOLDERS;
   const trail = []; for (let x = f && f.up; x; x = x.up) trail.unshift(x);
-  const crumb = [`<a href="#files">ไฟล์วิชาเรียน</a>`].concat(trail.map((x) => `<a href="#${fhash(x.path)}">${esc(x.name)}</a>`)).join(' › ');
+  const top = trail[0] || f, home = top && CATS.some((n) => n.id === top.path) ? 'cat/' + top.path : 'files';
+  const crumb = [`<a href="#${home}">${esc(home === 'files' ? 'ไฟล์วิชาเรียน' : top.name)}</a>`].concat(trail.map((x) => `<a href="#${fhash(x.path)}">${esc(x === top && home !== 'files' ? 'ไฟล์วิชาเรียน' : x.name)}</a>`)).join(' › ');
   const leaf = f && f.course;
-  $('#app').innerHTML = (f ? backbar('📂 ' + esc(f.name), f.up ? fhash(f.up.path) : 'files', crumb) : `<h1>ไฟล์วิชาเรียน</h1><p class="muted small">ไฟล์เรียนแยกตามโฟลเดอร์ แตะโฟลเดอร์เพื่อเปิด</p>`) +
+  $('#app').innerHTML = (f ? backbar('📂 ' + esc(f.up ? f.name : 'ไฟล์วิชาเรียน ' + f.name), f.up ? fhash(f.up.path) : home, f.up ? crumb : '') : `<h1>ไฟล์วิชาเรียน</h1><p class="muted small">ไฟล์เรียนแยกตามโฟลเดอร์ แตะโฟลเดอร์เพื่อเปิด</p>`) +
     (kids.length ? `<h2 class="sec-h">โฟลเดอร์</h2>` + kids.map((k) => gcard(fhash(k.path), 'blue', 'book', '📁 ' + esc(k.name), esc((k.sub && k.sub !== k.name && k.sub) || ((k.kids || []).length ? (k.kids || []).length + ' โฟลเดอร์' : 'ไฟล์วิชาเรียน')), 'เปิด', 'short')).join('') : '') +
     (leaf ? `${isAdmin() ? `<div class="card" style="margin-top:12px"><b>อัปโหลดไฟล์เข้าโฟลเดอร์นี้</b>
       <p class="small muted">เลือกได้หลายไฟล์พร้อมกัน ชื่อภาษาไทยได้ (PDF, รูป, Word ฯลฯ ไม่เกิน 50 MB ต่อไฟล์) บน iPhone / iPad กดเลือกไฟล์ › เลือกไฟล์ › เลือก Google Drive ทางซ้ายได้เลย</p>
