@@ -488,3 +488,31 @@ body.focus #usr .outl{display:none}
 .chatbox .recbar #chrt{font-variant-numeric:tabular-nums;font-weight:700}
 @keyframes recp{50%{opacity:.25}}
 .chatbox .mb .img img:not([src]){visibility:hidden;height:120px}
+
+/* ---------- ห้องเรียนอาจารย์ 41216 (#t41216) ---------- */
+.t41-tabs{gap:6px;margin-bottom:12px;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+.t41-tabs .btn{white-space:nowrap;min-height:38px;padding:6px 12px;font-size:14px;flex:none}
+#t41 .reader h2.sec{margin-top:18px}
+#t41 .reader h2.sec:first-child{margin-top:0}
+#t41 .tblw tr.hot td{background:color-mix(in srgb,var(--acc) 18%,var(--card))}
+#t41 .tblw td p{margin:0}
+.t41-box{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;background:var(--bg)}
+.t41-box p{margin:2px 0}
+.t41-sec{font-weight:700;color:var(--pri-2);text-decoration:none;white-space:nowrap}
+.t41-chk{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
+.t41-chk input{width:20px;height:20px;margin:3px 0 0;flex:none;accent-color:var(--ok)}
+.t41-chk small{display:block;color:var(--muted);font-size:13px;line-height:1.5}
+.t41-chk.on{border-color:var(--ok);background:color-mix(in srgb,var(--ok-bg) 60%,var(--card))}
+.t41-card{cursor:pointer;min-height:44vh}
+.t41-card.back{gap:6px}
+.t41-name{font-size:18px;font-weight:700}
+.t41-el{text-align:left;margin:4px 0;padding-left:20px;line-height:1.65}
+.t41-el li{margin:3px 0}
+.t41-pen{margin:6px 0 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--bad) 8%,var(--card));font-size:15px}
+.t41-law{margin:10px 0 80px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 12px}
+.t41-law summary{cursor:pointer;font-weight:600}
+.t41-lawtext{margin-top:8px;line-height:1.8;font-size:15.5px}
+.t41-notes{margin-top:8px;line-height:1.5}
+.t41-warn{color:var(--flag);font-size:.92em}
+.t41-ans{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;line-height:1.7;background:var(--card);resize:vertical}
+.t41-q{width:100%;margin:8px 0 10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;background:var(--card)}
