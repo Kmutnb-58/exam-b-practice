@@ -17,14 +17,16 @@ const MEMBER_COURSES = new Set(['exam-b', 'nitikorn', 'oag']);
 /* plan / combined-book entries are reading-only, not counted as a sheet */
 /* โฟลเดอร์ไฟล์วิชาเรียน (เก็บใน storage bucket 'pdf' ใต้ path ด้านล่าง) เพิ่มวิชาได้ตรงนี้ */
 const FILE_FOLDERS = [
-  { id: 'stou', name: 'มสธ.', kids: [
+  { path: 'stou', name: 'มสธ.', sub: 'มหาวิทยาลัยสุโขทัยธรรมาธิราช', kids: [
     { course: 'stou-41215', path: 'stou/41215', name: '41215 กฎหมายแพ่ง (ละเมิด / ทรัพย์)' },
-    { course: 'stou-41216', path: 'stou/41216', name: '41216 กฎหมายอาญา' },
-    { course: 'stou-41216', path: 'stou/41216/k3', name: '41216 › เอกสารการสอนเสริมแผน ก.3', sub: 'เอกสารการสอนเสริมแผน ก.3' },
+    { course: 'stou-41216', path: 'stou/41216', name: '41216 กฎหมายอาญา', kids: [
+      { course: 'stou-41216', path: 'stou/41216/k3', name: 'เอกสารการสอนเสริมแผน ก.3', sub: 'เอกสารการสอนเสริมแผน ก.3' },
+    ] },
   ] },
 ];
-const folderOf = (p) => FILE_FOLDERS.flatMap((g) => g.kids).find((k) => k.path === p);
-const foldersOf = (c) => FILE_FOLDERS.flatMap((g) => g.kids).filter((k) => k.course === c);
+const allFolders = (() => { const out = [], walk = (l, up) => l.forEach((n) => { out.push({ ...n, up }); walk(n.kids || [], n); }); walk(FILE_FOLDERS, null); return out; })();
+const folderOf = (p) => allFolders.find((k) => k.path === p);
+const foldersOf = (c) => allFolders.filter((k) => k.course === c);
 const FILE_MAX = 50 * 1024 * 1024;
 /* storage key ต้องเป็น ASCII เลยเก็บชื่อไฟล์ภาษาไทยแบบ base64url ไว้ในชื่อ */
 const b64u = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -205,8 +207,8 @@ function route() {
     if (name !== 'contact' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
     pub[name](arg, arg2); window.scrollTo(0, 0); return;
   }
-  if (name === 'admin' && !isAdmin()) return go('home');
-  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, account: accountView, contact: contactView, trial: () => go('exam') };
+  if ((name === 'admin' || name === 'files') && !isAdmin()) return go('home');
+  const views = { home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, files: filesView, account: accountView, contact: contactView, trial: () => go('exam') };
   renderNav(name);
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
@@ -337,6 +339,7 @@ function home() {
     <h2 class="sec-h">เลือกหมวด</h2>
     ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
     ${restC.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta, 'short')).join('')}
+    ${isAdmin() ? `<div style="margin-top:12px">${gcard('files', 'blue', 'book', '📁 ไฟล์วิชาเรียน', esc(FILE_FOLDERS.map((g) => g.name + ' ' + (g.kids || []).map((k) => k.name.split(' ')[0]).join(' · ')).join(' · ')), 'เปิด', 'short')}</div>` : ''}
     ${isAdmin() ? `<div style="margin-top:12px">${gcard('admin', 'navy', 'shield', 'จัดการสมาชิก', 'อนุมัติ เลือกชีท ตั้งจำนวนวัน · นำเข้าเนื้อหา', 'เปิด', 'short')}</div>` : ''}
     ${faqBlock()}
     ${quoteBand()}`;
@@ -539,13 +542,56 @@ function courseView(c) {
     if (s.nsec || isPlan(s)) go('read/' + s.sheet); else topicModal(String(s.sheet));
   }));
 }
+/* หน้าไฟล์วิชาเรียน: #files แสดงโฟลเดอร์บนสุด, #files/<path แบบใช้ ~ แทน /> แสดงในโฟลเดอร์ */
+const fhash = (p) => 'files/' + p.replace(/\//g, '~');
+async function filesView(arg) {
+  const p = arg ? arg.replace(/~/g, '/') : '', f = p ? folderOf(p) : null;
+  if (p && !f) return go('files');
+  const kids = f ? f.kids || [] : FILE_FOLDERS;
+  const trail = []; for (let x = f && f.up; x; x = x.up) trail.unshift(x);
+  const crumb = [`<a href="#files">ไฟล์วิชาเรียน</a>`].concat(trail.map((x) => `<a href="#${fhash(x.path)}">${esc(x.name)}</a>`)).join(' › ');
+  const leaf = f && f.course;
+  $('#app').innerHTML = (f ? backbar('📂 ' + esc(f.name), f.up ? fhash(f.up.path) : 'files', crumb) : `<h1>ไฟล์วิชาเรียน</h1><p class="muted small">ไฟล์เรียนแยกตามโฟลเดอร์ แตะโฟลเดอร์เพื่อเปิด</p>`) +
+    (kids.length ? `<h2 class="sec-h">โฟลเดอร์</h2>` + kids.map((k) => gcard(fhash(k.path), 'blue', 'book', '📁 ' + esc(k.name), esc((k.sub && k.sub !== k.name && k.sub) || ((k.kids || []).length ? (k.kids || []).length + ' โฟลเดอร์' : 'ไฟล์วิชาเรียน')), 'เปิด', 'short')).join('') : '') +
+    (leaf ? `${isAdmin() ? `<div class="card" style="margin-top:12px"><b>อัปโหลดไฟล์เข้าโฟลเดอร์นี้</b>
+      <p class="small muted">เลือกได้หลายไฟล์พร้อมกัน ชื่อภาษาไทยได้ (PDF, รูป, Word ฯลฯ ไม่เกิน 50 MB ต่อไฟล์) บน iPhone / iPad กดเลือกไฟล์ › เลือกไฟล์ › เลือก Google Drive ทางซ้ายได้เลย</p>
+      <input type="file" id="ffiles" multiple><p id="ffmsg" class="small"></p></div>` : ''}
+      <h2 class="sec-h">ไฟล์ในโฟลเดอร์</h2><div id="fflist"><p class="small muted">กำลังโหลด…</p></div>` : '');
+  if (!leaf) return;
+  const show = async () => {
+    const el = $('#fflist'); if (!el) return;
+    const r = await listFolder(p);
+    if (r.error) { el.innerHTML = `<p class="small fail">${esc(r.error.message)}</p>`; return; }
+    el.innerHTML = r.files.length ? `<p class="small muted">${r.files.length} ไฟล์</p>` + r.files.map((x) => `<div class="topic" style="cursor:default"><button class="linkbtn" data-key="${esc(x.key)}" style="flex:1;text-align:left;padding:0"><b>${esc(x.name)}</b><div class="meta">${x.size ? fsize(x.size) : ''}</div></button>${isAdmin() ? `<button class="btn ghost" data-del="${esc(x.key)}" style="min-height:30px;padding:0 10px">ลบ</button>` : ''}</div>`).join('')
+      : '<p class="small muted">ยังไม่มีไฟล์ในโฟลเดอร์นี้</p>';
+    el.querySelectorAll('[data-key]').forEach((a) => (a.onclick = () => openStored(a.dataset.key)));
+    el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      if (!confirm('ลบไฟล์ ' + fileLabel(b.dataset.del) + ' ?')) return;
+      const { error } = await sb.storage.from('pdf').remove([b.dataset.del]);
+      if (error) alert(error.message); show();
+    }));
+  };
+  show();
+  if ($('#ffiles')) $('#ffiles').onchange = async (e) => {
+    const m = $('#ffmsg'), files = [...e.target.files]; if (!files.length) return;
+    let ok = 0;
+    for (const x of files) {
+      if (x.size > FILE_MAX) { m.innerHTML += `<div class="fail">ข้าม ${esc(x.name)} (ใหญ่เกิน 50 MB)</div>`; continue; }
+      m.innerHTML += `<div>กำลังอัปโหลด ${esc(x.name)}…</div>`;
+      const { error } = await sb.storage.from('pdf').upload(fileKey(p, x.name), x, { contentType: x.type || 'application/octet-stream' });
+      if (error) m.innerHTML += `<div class="fail">${esc(x.name)}: ${esc(error.message)}</div>`; else { ok++; m.innerHTML += `<div class="pass">✓ ${esc(x.name)}</div>`; }
+    }
+    m.innerHTML += `<div><b>เสร็จแล้ว ${ok}/${files.length} ไฟล์</b></div>`;
+    e.target.value = ''; show();
+  };
+}
 async function courseFiles(c) {
   const fs = foldersOf(c), rs = await Promise.all(fs.map((f) => listFolder(f.path))), el = $('#cfiles'); if (!el) return;
   const err = rs.find((r) => r.error);
   if (err) { el.innerHTML = `<p class="small fail">${esc(err.error.message)}</p>`; return; }
   const row = (x) => `<button class="topic" data-key="${esc(x.key)}"><span style="flex:1;text-align:left"><b>${esc(x.name)}</b><div class="meta">${x.size ? fsize(x.size) : ''}</div></span>${ic('doc', 20)}</button>`;
   el.innerHTML = rs.some((r) => r.files.length) ? fs.map((f, k) => !rs[k].files.length ? '' : (f.sub ? `<h3 class="grp">📂 ${esc(f.sub)}</h3>` : '') + rs[k].files.map(row).join('')).join('')
-    : `<p class="small muted">ยังไม่มีไฟล์ในโฟลเดอร์นี้ · <a href="#admin/content">อัปโหลดไฟล์</a></p>`;
+    : `<p class="small muted">ยังไม่มีไฟล์ในโฟลเดอร์นี้ · <a href="#${fhash(fs[0].path)}">อัปโหลดไฟล์</a></p>`;
   el.querySelectorAll('[data-key]').forEach((b) => (b.onclick = () => openStored(b.dataset.key)));
 }
 function urow(s, k) {
@@ -1304,37 +1350,9 @@ async function adminContent() {
       <input type="file" id="pdfs" accept="application/pdf" multiple><p id="fmsg" class="small"></p>
       <div id="flist" class="small muted"></div></div>
     <div class="card"><b>3. ไฟล์วิชาเรียน (โฟลเดอร์)</b>
-      <p class="small muted">เลือกโฟลเดอร์ แล้วเลือกไฟล์ได้หลายไฟล์พร้อมกัน ชื่อไฟล์เป็นภาษาไทยได้ (PDF, รูป, Word ฯลฯ ไม่เกิน 50 MB ต่อไฟล์) บนมือถือกดเลือกไฟล์แล้วเลือกจาก Google Drive ได้เลย</p>
-      ${FILE_FOLDERS.map((g) => `<div class="grp small" style="margin:8px 0 4px"><b>📁 ${esc(g.name)}</b></div>` + g.kids.map((k) => `<label class="opt"><input type="radio" name="fold" value="${esc(k.path)}"><span style="flex:1">📂 ${esc(k.name)}</span></label>`).join('')).join('')}
-      <input type="file" id="ffiles" multiple style="margin-top:10px" disabled><p id="ffmsg" class="small"></p>
-      <div id="fflist"></div></div>`;
+      <p class="small muted">อัปโหลดไฟล์วิชาเรียนแยกตามโฟลเดอร์ เช่น มสธ. › 41215, 41216</p>
+      <button class="btn pri" data-go="files">📁 เปิดหน้าไฟล์วิชาเรียน</button></div>`;
   listPdfs();
-  const fold = () => (document.querySelector('input[name=fold]:checked') || {}).value;
-  const showFold = async () => {
-    const p = fold(), el = $('#fflist'); if (!p || !el) return;
-    $('#ffiles').disabled = false;
-    el.innerHTML = '<p class="small muted">กำลังโหลด…</p>';
-    const r = await listFolder(p);
-    if (r.error) { el.innerHTML = `<p class="small fail">${esc(r.error.message)}</p>`; return; }
-    el.innerHTML = `<p class="small muted" style="margin:8px 0 4px">ในโฟลเดอร์ ${esc(folderOf(p).name)}: ${r.files.length} ไฟล์</p>` + r.files.map((x) => `<div class="spread small" style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="javascript:void 0" data-key="${esc(x.key)}">${esc(x.name)}</a><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="muted">${x.size ? fsize(x.size) : ''}</span><button class="btn ghost" data-del="${esc(x.key)}" style="min-height:28px;padding:0 8px">ลบ</button></span></div>`).join('');
-    el.querySelectorAll('[data-key]').forEach((a) => (a.onclick = () => openStored(a.dataset.key)));
-    el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-      if (!confirm('ลบไฟล์ ' + fileLabel(b.dataset.del) + ' ?')) return;
-      const { error } = await sb.storage.from('pdf').remove([b.dataset.del]);
-      if (error) alert(error.message); showFold();
-    }));
-  };
-  document.querySelectorAll('input[name=fold]').forEach((x) => (x.onchange = () => { $('#ffmsg').innerHTML = ''; showFold(); }));
-  $('#ffiles').onchange = async (e) => {
-    const p = fold(), m = $('#ffmsg'), files = [...e.target.files]; if (!p || !files.length) return;
-    for (const f of files) {
-      if (f.size > FILE_MAX) { m.innerHTML += `<div class="fail">ข้าม ${esc(f.name)} (ใหญ่เกิน 50 MB)</div>`; continue; }
-      m.innerHTML += `<div>กำลังอัปโหลด ${esc(f.name)}…</div>`;
-      const { error } = await sb.storage.from('pdf').upload(fileKey(p, f.name), f, { contentType: f.type || 'application/octet-stream' });
-      m.innerHTML += error ? `<div class="fail">${esc(f.name)}: ${esc(error.message)}</div>` : `<div class="pass">✓ ${esc(f.name)}</div>`;
-    }
-    e.target.value = ''; showFold();
-  };
   $('#pack').onchange = async (e) => {
     const files = [...e.target.files]; if (!files.length) return;
     const m = $('#pmsg'); m.textContent = 'กำลังนำเข้า…'; m.className = 'small';
