@@ -161,7 +161,7 @@ function short(s) {
   if (s.course === 'nitikorn') return 'ชีท ' + String(s.sheet).replace(/^nk-/, '');
   if (s.course === 'oag') return 'ชีท ' + String(s.sheet).replace(/^ag-/, '');
   const id = String(s.sheet); const n = (id.match(/(\d+)$/) || [])[1] || '';
-  if (s.course === 'law-codes') return ({ 'code-pa': 'ป.อ. 59–87', 'code-pa2': 'ป.อ. ภาคความผิด', 'code-civ': 'ป.พ.พ. ละเมิด' })[id] || id;
+  if (s.course === 'law-codes') return ({ 'code-pa': 'ป.อ. 59–87', 'code-pa2': 'ป.อ. ภาคความผิด', 'code-civ': 'ป.พ.พ. ละเมิด', 'code-prop': 'ป.พ.พ. ทรัพย์สิน' })[id] || id;
   if (s.course === 'english') return id === 'eng-test' ? 'อังกฤษ วัดระดับ' : 'อังกฤษ บทที่ ' + n;
   const code = s.course.split('-')[1] || s.course;
   return /-sum$/.test(id) ? code + ' สรุปท้ายเล่ม' : code + ' หน่วย ' + n;
