@@ -546,6 +546,7 @@ a.topic{color:var(--ink);text-decoration:none}
 .job p{margin:4px 0}
 .job ul{margin:8px 0 12px;padding-left:20px}
 .job .job-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.job .job-kind{font-weight:700;border-color:currentColor}
 .job-d{margin:8px 0}
 .job-d summary{cursor:pointer;font-weight:600;padding:6px 0}
 .job-d dl{margin:4px 0 12px}
