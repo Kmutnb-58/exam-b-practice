@@ -713,7 +713,9 @@ const lines = (x) => (x || '').split('\n').map((y) => y.trim()).filter(Boolean);
 // details เก็บบรรทัดละ 1 ตำแหน่ง: ตำแหน่ง | อัตรา | คุณสมบัติ | เงินเดือน | กลุ่ม
 const jobPos = (j) => lines(j.details).map((l) => { const [name, n, qual, pay, group] = l.split('|').map((x) => x.trim()); return { name, n, qual, pay, group }; });
 const jobHas = (j, ...g) => jobPos(j).some((p) => g.includes(p.group));
-const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency)]];
+// ป.ตรี วิศวกรรมเครื่องกลสมัครได้: รับทางเครื่องกล รับวิศวกรรมศาสตร์ทุกทาง หรือรับทุกสาขา
+const isMech = (p) => p.group === 'ทุกสาขา' || (p.group === 'วิศวกรรม' && /เครื่องกล|วิศวกรรมศาสตร์/.test(p.qual) && !/ป\.โท/.test(p.qual));
+const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['mech', 'ป.ตรี วิศวะเครื่องกล', (j) => jobPos(j).some(isMech)], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency)]];
 // ไฟล์บนเว็บหน่วยงานรัฐเรียกว่าประกาศตัวจริง ไฟล์ที่เว็บอื่นเก็บไว้เรียกว่าสำเนา
 const isGovHost = (u) => { try { return /\.(go|mi|ac|or)\.th$/.test(new URL(u).hostname); } catch { return false; } };
 function jobState(j, t) {
@@ -724,13 +726,13 @@ function jobState(j, t) {
   return { k: 'open', text: n === 0 ? 'ปิดรับวันนี้' : 'ปิดรับในอีก ' + n + ' วัน', cls: n <= 7 ? 'st-expired' : 'st-active' };
 }
 function jobCard(j, t) {
-  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), pos = jobPos(j), notes = lines(j.notes);
+  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), allPos = jobPos(j), mech = jobFilter === 'mech', pos = mech ? allPos.filter(isMech) : allPos, notes = lines(j.notes);
   const prep = j.course && COURSES[j.course] && (ME ? SHEETS.some((s) => s.course === j.course) : MEMBER_COURSES.has(j.course));
   return `<article class="card job"><div class="job-h"><h3>${esc(j.agency)}</h3><span class="pill ${st.cls}">${esc(st.text)}</span></div>
     <p class="small muted">${j.total ? '<b>' + j.total.toLocaleString('th-TH') + ' อัตรา</b> · ' : ''}รับสมัคร ${fmtYmd(j.opens)} – ${fmtYmd(j.closes)}</p>
     <p class="job-tags">${JOB_KIND[j.kind] ? `<span class="pill job-kind">${JOB_KIND[j.kind]}</span>` : ''}${JOB_EXAM[j.exam_a] ? `<span class="pill">${JOB_EXAM[j.exam_a]}</span>` : ''}</p>
     ${j.kind_note ? `<p class="small">ประเภทการจ้าง: ${esc(j.kind_note)}</p>` : ''}
-    ${pos.length ? `<details class="job-d"${jobFilter === 'eng' ? ' open' : ''}><summary>ตำแหน่งและคุณสมบัติ (${pos.length})</summary><dl>${pos.map((p) => `<dt>${esc(p.name)}${p.n ? ` <span class="muted">${esc(p.n)} อัตรา</span>` : ''}${JOB_GROUP[p.group] ? ` <span class="pill st-active">${JOB_GROUP[p.group]}</span>` : ''}</dt><dd>${esc(p.qual || '')}${p.pay ? `<span class="muted">เงินเดือน ${esc(p.pay)} บาท</span>` : ''}</dd>`).join('')}</dl></details>`
+    ${pos.length ? `<details class="job-d"${mech || jobFilter === 'eng' ? ' open' : ''}><summary>${mech ? `ตำแหน่งที่รับวุฒินี้ (${pos.length} จาก ${allPos.length})` : `ตำแหน่งและคุณสมบัติ (${pos.length})`}</summary><dl>${pos.map((p) => `<dt>${esc(p.name)}${p.n ? ` <span class="muted">${esc(p.n)} อัตรา</span>` : ''}${JOB_GROUP[p.group] ? ` <span class="pill st-active">${JOB_GROUP[p.group]}</span>` : ''}</dt><dd>${esc(p.qual || '')}${p.pay ? `<span class="muted">เงินเดือน ${esc(p.pay)} บาท</span>` : ''}</dd>`).join('')}</dl></details>`
       : `<ul>${lines(j.positions).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`}
     ${notes.length ? `<details class="job-d"><summary>เงื่อนไขการสมัคร</summary><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <div class="row">${apply ? `<a class="btn pri" href="${esc(apply)}" target="_blank" rel="noopener">เว็บรับสมัคร</a>` : ''}
