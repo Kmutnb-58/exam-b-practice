@@ -573,3 +573,7 @@ a.topic{color:var(--ink);text-decoration:none}
 .fjobs li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .fjobs li:first-child{border-top:0}
 .fjobs .pill{flex:none}
+.backrow{max-width:760px;margin:0 auto;padding:12px 16px 0}
+.backrow[hidden]{display:none}
+.backrow a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 10px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--ink);font-weight:600;text-decoration:none}
+@media (min-width:900px){body:not(.focus) .backrow{max-width:1180px;padding:16px 16px 0}}
