@@ -713,7 +713,7 @@ const lines = (x) => (x || '').split('\n').map((y) => y.trim()).filter(Boolean);
 // details เก็บบรรทัดละ 1 ตำแหน่ง: ตำแหน่ง | อัตรา | คุณสมบัติ | เงินเดือน | กลุ่ม
 const jobPos = (j) => lines(j.details).map((l) => { const [name, n, qual, pay, group] = l.split('|').map((x) => x.trim()); return { name, n, qual, pay, group }; });
 const jobHas = (j, ...g) => jobPos(j).some((p) => g.includes(p.group));
-const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own' || j.exam_a === 'either'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency)]];
+const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency)]];
 // ไฟล์บนเว็บหน่วยงานรัฐเรียกว่าประกาศตัวจริง ไฟล์ที่เว็บอื่นเก็บไว้เรียกว่าสำเนา
 const isGovHost = (u) => { try { return /\.(go|mi|ac|or)\.th$/.test(new URL(u).hostname); } catch { return false; } };
 function jobState(j, t) {
