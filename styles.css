@@ -527,3 +527,14 @@ body.focus #usr .outl{display:none}
 .es-score select{display:block;width:100%;min-height:44px;margin:4px 0 2px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 8px}
 .es-score small{color:var(--muted);font-weight:400}
 a.topic{color:var(--ink);text-decoration:none}
+
+/* หน้าเปิดสิทธิ์: กล่องวิชาแบบพับได้ */
+.gc{border:1px solid var(--line);border-radius:14px;margin:8px 0;padding:0 12px}
+.gc[open]{padding-bottom:8px}
+.gc summary{display:flex;align-items:center;gap:10px;padding:10px 0;cursor:pointer;list-style:none}
+.gc summary::-webkit-details-marker{display:none}
+.gc summary::before{content:'›';font-size:20px;line-height:1;transition:transform .15s}
+.gc[open] summary::before{transform:rotate(90deg)}
+.gc summary>span{flex:1;min-width:0}
+.gc summary small{display:block}
+.gc .allc{min-height:34px;padding:2px 10px;flex:none}
