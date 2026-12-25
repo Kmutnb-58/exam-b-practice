@@ -356,6 +356,7 @@ function home() {
       </section>
       ${countdownCard()}
     </div>
+    <div id="fjobs"></div>
     ${isAdmin() && !SHEETS.length ? `<div class="card"><b>ยังไม่มีเนื้อหาในระบบ</b><p class="small muted">ไปที่ จัดการสมาชิก › เนื้อหาและ PDF เพื่อนำเข้าไฟล์ content-pack.json</p><button class="btn pri" data-go="admin/content">นำเข้าเนื้อหา</button></div>` : ''}
     <h2 class="sec-h">เลือกหมวด</h2>
     ${big.length ? `<div class="cards2">${big.map((n) => gcard('cat/' + n.id, n.color, n.icon, esc(n.name), esc(catSub(n)), n.cta)).join('')}</div>` : ''}
@@ -368,6 +369,7 @@ function home() {
   if (d) d.onclick = () => { if (confirm('ทิ้งชุดที่ทำค้างไว้?')) { S.session = null; save(); home(); } };
   const cd = $('#cdset');
   if (cd) cd.onclick = examDateModal;
+  followCard();
 }
 /* exam-day countdown: date kept per user in local progress */
 function countdownCard() {
@@ -694,6 +696,7 @@ const fmtYmd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { t
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 let jobTab = 'open', jobFilter = 'all';
 const jobShut = new Set();   // หมวดที่ผู้ใช้พับไว้
+let FOLLOWS = null;          // Set ของ id ประกาศที่สมาชิกติดตาม, null = ยังไม่ล็อกอินหรือโหลดไม่ได้
 const JOB_EXAM = { ocsc: 'ต้องผ่านภาค ก. ของ ก.พ.', either: 'ใช้ผล ก.พ. หรือภาค ก. ของหน่วยงานได้', own: 'ไม่ต้องใช้ผล ก.พ.' };
 const JOB_KIND = { civil: 'ข้าราชการ', gov: 'พนักงานราชการ', temp: 'ลูกจ้าง', enterprise: 'พนักงานรัฐวิสาหกิจ', uniform: 'ทหาร ตำรวจ', other: 'อื่น ๆ' };
 // หมวดในหน้ารวม: ข้าราชการแยกตามการใช้ผล ก.พ. ที่เหลือแยกตามประเภทการจ้าง
@@ -725,8 +728,32 @@ function jobState(j, t) {
   const n = dayDiff(j.closes, t);
   return { k: 'open', text: n === 0 ? 'ปิดรับวันนี้' : 'ปิดรับในอีก ' + n + ' วัน', cls: n <= 7 ? 'st-expired' : 'st-active' };
 }
+const followLabel = (on) => (on ? 'กำลังติดตาม' : 'ติดตาม');
+async function loadFollows() {
+  if (!ME) return null;
+  const { data, error } = await sb.from('gov_job_follows').select('job_id');
+  return error ? null : new Set(data.map((x) => x.job_id));
+}
+async function toggleFollow(id) {
+  const on = !FOLLOWS.has(id), tb = sb.from('gov_job_follows');
+  const { error } = await (on ? tb.insert({ job_id: id }) : tb.delete().eq('user_id', ME.id).eq('job_id', id));
+  if (error && error.code !== '23505') return false;   // 23505 = ติดตามไว้แล้วจากอีกเครื่อง
+  FOLLOWS[on ? 'add' : 'delete'](id);
+  return true;
+}
+// การ์ดในหน้าแรก: ประกาศที่ติดตามและยังไม่ปิดรับ เรียงตามวันที่ต้องลงมือก่อน
+async function followCard() {
+  const { data, error } = await sb.from('gov_job_follows').select('gov_jobs(id,agency,opens,closes,published)');
+  const box = $('#fjobs');
+  if (error || !box) return;
+  const t = todayTH(), due = (j) => (t < j.opens ? j.opens : j.closes);
+  const js = data.map((x) => x.gov_jobs).filter((j) => j && ['open', 'soon'].includes(jobState(j, t).k)).sort((a, b) => due(a).localeCompare(due(b)));
+  if (!js.length) return;
+  box.innerHTML = `<section class="card"><div class="pc-h"><b>ประกาศสอบที่ติดตาม</b><a class="small" href="#jobs/follow">ดูทั้งหมด</a></div>
+    <ul class="fjobs">${js.slice(0, 5).map((j) => { const st = jobState(j, t); return `<li><span>${esc(j.agency)}</span><span class="pill ${st.cls}">${esc(st.text)}</span></li>`; }).join('')}</ul></section>`;
+}
 function jobCard(j, t) {
-  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), allPos = jobPos(j), mech = jobFilter === 'mech', pos = mech ? allPos.filter(isMech) : allPos, notes = lines(j.notes);
+  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), allPos = jobPos(j), mech = jobFilter === 'mech' && jobTab !== 'follow', pos = mech ? allPos.filter(isMech) : allPos, notes = lines(j.notes);
   const prep = j.course && COURSES[j.course] && (ME ? SHEETS.some((s) => s.course === j.course) : MEMBER_COURSES.has(j.course));
   return `<article class="card job"><div class="job-h"><h3>${esc(j.agency)}</h3><span class="pill ${st.cls}">${esc(st.text)}</span></div>
     <p class="small muted">${j.total ? '<b>' + j.total.toLocaleString('th-TH') + ' อัตรา</b> · ' : ''}รับสมัคร ${fmtYmd(j.opens)} – ${fmtYmd(j.closes)}</p>
@@ -738,18 +765,25 @@ function jobCard(j, t) {
     <div class="row">${apply ? `<a class="btn pri" href="${esc(apply)}" target="_blank" rel="noopener">เว็บรับสมัคร</a>` : ''}
       ${ann ? `<a class="btn" href="${esc(ann)}" target="_blank" rel="noopener">${isGovHost(ann) ? 'ประกาศตัวจริง' : 'สำเนาประกาศ'}</a>` : ''}
       ${prep ? `<a class="btn" href="#${ME ? 'course/' + esc(j.course) : 'register'}">${ME ? 'เตรียมสอบ' : 'สมัครเพื่อเตรียมสอบ'}</a>` : ''}
+      ${FOLLOWS ? `<button class="btn" data-fo="${j.id}" aria-pressed="${FOLLOWS.has(j.id)}">${followLabel(FOLLOWS.has(j.id))}</button>` : ME ? '' : '<a class="btn" href="#login">เข้าสู่ระบบเพื่อติดตาม</a>'}
       ${isAdmin() ? `<button class="btn ghost" data-job="${j.id}">แก้ไข</button>` : ''}</div>
     <p class="ref">ตรวจข้อมูลเมื่อ ${fmtDay(j.checked_at)}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">ที่มา</a>` : ''}</p></article>`;
 }
-async function jobsView() {
+async function jobsView(tab) {
+  if (tab === 'follow') jobTab = 'follow';
   const here = () => location.hash.slice(1).split('/')[0] === 'jobs';
   $('#app').innerHTML = '<h1>งานราชการที่เปิดรับสมัคร</h1><p class="loading">กำลังโหลดประกาศ…</p>';
-  const { data, error } = await sb.from('gov_jobs').select('*').order('closes');
+  const [{ data, error }, follows] = await Promise.all([sb.from('gov_jobs').select('*').order('closes'), loadFollows()]);
   if (!here()) return;
+  FOLLOWS = follows;
   const t = todayTH(), all = error ? [] : data;
-  const tabs = [['open', 'เปิดรับอยู่'], ['soon', 'กำลังจะเปิด'], ['closed', 'ปิดแล้ว']].concat(isAdmin() ? [['draft', 'ร่าง']] : []);
+  const tabs = [['open', 'เปิดรับอยู่'], ['soon', 'กำลังจะเปิด'], ['closed', 'ปิดแล้ว']].concat(FOLLOWS ? [['follow', 'ที่ติดตาม']] : [], isAdmin() ? [['draft', 'ร่าง']] : []);
   const pass = (k) => JOB_FILTERS.find((f) => f[0] === k)[2];
   const by = (k, f = jobFilter) => all.filter((j) => jobState(j, t).k === k && pass(f)(j));
+  // แท็บที่ติดตามรวมทุกสถานะและไม่ใช้ตัวกรอง: เปิดรับอยู่ กำลังจะเปิด แล้วจึงปิดแล้ว
+  const rank = { open: 0, soon: 1, closed: 2, draft: 3 };
+  const followed = () => all.filter((j) => FOLLOWS.has(j.id)).sort((a, b) => rank[jobState(a, t).k] - rank[jobState(b, t).k]);
+  const count = (k) => (k === 'follow' ? followed() : by(k)).length;
   // หมวดข้าราชการแสดงแม้ยังไม่มีประกาศ เพื่อให้รู้ว่าค้นแล้วไม่พบ
   const sections = (list) => list.length && JOB_CATS.map(([k, l]) => {
     const js = list.filter((j) => jobCat(j) === k);
@@ -758,18 +792,29 @@ async function jobsView() {
   }).join('');
   const draw = () => {
     if (!tabs.some(([k]) => k === jobTab)) jobTab = 'open';
-    const list = by(jobTab);
+    const mine = jobTab === 'follow', list = mine ? followed() : by(jobTab);
     if (jobTab === 'closed') list.reverse();
-    else list.sort((a, b) => jobHas(b, 'วิศวกรรม') - jobHas(a, 'วิศวกรรม'));   // วุฒิวิศวกรรมขึ้นก่อน ที่เหลือเรียงตามวันปิดรับ
+    else if (!mine) list.sort((a, b) => jobHas(b, 'วิศวกรรม') - jobHas(a, 'วิศวกรรม'));   // วุฒิวิศวกรรมขึ้นก่อน ที่เหลือเรียงตามวันปิดรับ
     $('#app').innerHTML = `<h1>งานราชการที่เปิดรับสมัคร</h1>
       <p class="muted small">แยกหมวดตามการใช้ผล ก.พ. และประเภทการจ้าง ในแต่ละหมวดงานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
       ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
-      <div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${by(k).length})</button>`).join('')}</div>
-      <div class="chips" style="margin-bottom:12px" role="group" aria-label="กรองประกาศ">${JOB_FILTERS.map(([k, l]) => `<button class="btn ${k === jobFilter ? 'pri' : ''}" data-jf="${k}" aria-pressed="${k === jobFilter}">${l} (${by(jobTab, k).length})</button>`).join('')}</div>
-      ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : sections(list) || '<div class="card empty">ยังไม่มีประกาศในกลุ่มนี้</div>'}`;
+      <div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${count(k)})</button>`).join('')}</div>
+      ${mine ? '' : `<div class="chips" style="margin-bottom:12px" role="group" aria-label="กรองประกาศ">${JOB_FILTERS.map(([k, l]) => `<button class="btn ${k === jobFilter ? 'pri' : ''}" data-jf="${k}" aria-pressed="${k === jobFilter}">${l} (${by(jobTab, k).length})</button>`).join('')}</div>`}
+      ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : mine ? list.map((j) => jobCard(j, t)).join('') || '<div class="card empty">ยังไม่ได้ติดตามประกาศใด กดปุ่มติดตามที่ประกาศที่อยากสอบ แล้ววันปิดรับจะขึ้นในหน้าแรก</div>' : sections(list) || '<div class="card empty">ยังไม่มีประกาศในกลุ่มนี้</div>'}`;
     document.querySelectorAll('[data-jt]').forEach((b) => (b.onclick = () => { jobTab = b.dataset.jt; draw(); }));
     document.querySelectorAll('[data-jc]').forEach((d) => (d.ontoggle = () => jobShut[d.open ? 'delete' : 'add'](d.dataset.jc)));
     document.querySelectorAll('[data-jf]').forEach((b) => (b.onclick = () => { jobFilter = b.dataset.jf; draw(); }));
+    // เปลี่ยนเฉพาะปุ่มและตัวเลข ไม่วาดหน้าใหม่ รายละเอียดที่เปิดอ่านอยู่จะไม่ถูกพับ
+    document.querySelectorAll('[data-fo]').forEach((b) => (b.onclick = async () => {
+      const id = +b.dataset.fo;
+      b.disabled = true;
+      const ok = await toggleFollow(id);
+      b.disabled = false;
+      b.textContent = ok ? followLabel(FOLLOWS.has(id)) : 'ไม่สำเร็จ ลองอีกครั้ง';
+      b.setAttribute('aria-pressed', FOLLOWS.has(id));
+      const tb = $('[data-jt=follow]');
+      if (tb) tb.textContent = `ที่ติดตาม (${count('follow')})`;
+    }));
     document.querySelectorAll('[data-job]').forEach((b) => (b.onclick = () => jobModal(all.find((j) => j.id === +b.dataset.job))));
     if ($('#jobadd')) $('#jobadd').onclick = () => jobModal(null);
   };
