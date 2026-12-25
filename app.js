@@ -1266,8 +1266,11 @@ const ADMIN_TABS = (cur) => `<div class="row" style="margin-bottom:12px"><button
 async function adminView(tab) {
   if (tab === 'content') return adminContent();
   $('#app').innerHTML = `<h1>จัดการสมาชิก</h1>${ADMIN_TABS('users')}<p class="loading">กำลังโหลด…</p>`;
-  const [p, a] = await Promise.all([sb.from('profiles').select('*').order('created_at', { ascending: false }), sb.from('access').select('*')]);
-  if (p.error || a.error) { $('#app').innerHTML += `<div class="card empty">${esc((p.error || a.error).message)}</div>`; return; }
+  /* ดึงรายการชุดใหม่ทุกครั้ง ไม่ใช้ SHEETS ที่โหลดตอนเปิดเว็บ วิชาที่เพิ่งเพิ่มจะได้ขึ้นทันที */
+  const [p, a, sh] = await Promise.all([sb.from('profiles').select('*').order('created_at', { ascending: false }), sb.from('access').select('*'), sb.from('sheets').select('sheet,title,course').order('ord')]);
+  const bad = p.error || a.error || sh.error;
+  if (bad) { $('#app').innerHTML += `<div class="card empty">${esc(bad.message)}</div>`; return; }
+  const sheets = sh.data.map((s) => ({ ...s, course: s.course || 'exam-b' }));
   const now = Date.now();
   const users = p.data.map((u) => {
     const acc = a.data.filter((r) => r.user_id === u.id);
@@ -1291,18 +1294,27 @@ async function adminView(tab) {
         <div class="meta">สมัคร ${fmtDay(x.u.created_at)}${x.active.length ? ` · เปิด ${x.active.length} ชุด ถึง ${untilDay(until)}` : ''}${adm ? ' · ' + esc(adm) : ''}</div></span><span>›</span></button>`;
     }).join('') || '<div class="card empty">ยังไม่มีสมาชิก</div>'}</div>`;
   $('#q').oninput = (e) => { const t = e.target.value.trim().toLowerCase(); document.querySelectorAll('.urow').forEach((b) => (b.style.display = !t || b.dataset.s.includes(t) ? '' : 'none')); };
-  document.querySelectorAll('.urow').forEach((b) => (b.onclick = () => grantModal(users[+b.dataset.i])));
+  document.querySelectorAll('.urow').forEach((b) => (b.onclick = () => grantModal(users[+b.dataset.i], sheets)));
 }
-function grantModal(x) {
+function grantModal(x, sheets) {
   const now = Date.now();
   const has = (sh) => x.acc.find((r) => r.sheet === sh);
+  const cs = courses(sheets), memberCs = cs.filter((c) => MEMBER_COURSES.has(c)), adminCs = cs.filter((c) => !MEMBER_COURSES.has(c));
+  const row = (s) => {
+    const r = has(s.sheet), on = r && new Date(r.expires_at) > now;
+    return `<label class="opt"><input type="checkbox" class="gs" data-c="${esc(s.course)}" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${lab(s)}
+        <div class="small muted">${r ? (on ? (isForever(r.expires_at) ? 'ใช้งานได้ตลอด' : 'ถึง ' + fmtDay(r.expires_at)) : 'หมดเมื่อ ' + fmtDay(r.expires_at)) : 'ยังไม่เคยเปิด'}</div></span></label>`;
+  };
+  const group = (c) => `<details class="gc" data-c="${esc(c)}"><summary><span><b>${esc(courseName(c))}</b><small class="muted gn"></small></span><button type="button" class="btn ghost allc" data-c="${esc(c)}">เลือกทั้งวิชา</button></summary>
+    ${sheets.filter((s) => s.course === c).map(row).join('')}
+    ${c === 'exam-b' ? '<p class="small muted">PDF รวมเล่มของวิชานี้เปิดให้อัตโนมัติเมื่อเลือกครบชีท 1–7</p>' : ''}</details>`;
   openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)} ${rolePill(x.u)}</h2>
     <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
     ${adminOn(x.u) ? `<p class="small">บัญชีนี้มี${esc(adminText(x.u))} เปิดได้ทุกชุดอยู่แล้ว</p>` : x.u.is_admin ? `<p class="small fail">สิทธิ์แอดมินหมดอายุเมื่อ ${fmtDay(x.u.admin_until)}</p>` : ''}
-    <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกทั้งหมด</button></div>
-    ${courses(SHEETS).map((c) => `<div class="spread grp"><b>${esc(courseName(c))}</b><button class="btn ghost allc" data-c="${esc(c)}" style="min-height:32px;padding:2px 10px">เลือกทั้งวิชา</button></div>` + SHEETS.filter((s) => s.course === c).map((s) => { const r = has(s.sheet); const on = r && new Date(r.expires_at) > now;
-      return `<label class="opt"><input type="checkbox" class="gs" data-c="${esc(s.course)}" value="${esc(s.sheet)}" ${on ? 'checked' : ''}><span style="flex:1">${lab(s)}
-        <div class="small muted">${r ? (on ? (isForever(r.expires_at) ? 'ใช้งานได้ตลอด' : 'ถึง ' + fmtDay(r.expires_at)) : 'หมดเมื่อ ' + fmtDay(r.expires_at)) : 'ยังไม่เคยเปิด'}</div></span></label>`; }).join('')).join('')}
+    <div class="spread"><b>เลือกชุดที่ให้เปิด</b><button class="btn ghost" id="all" style="min-height:34px;padding:4px 10px">เลือกภาค ข. ทั้งหมด</button></div>
+    <p class="small muted">แตะชื่อวิชาเพื่อเลือกทีละชุด</p>
+    ${memberCs.map(group).join('')}
+    ${adminCs.length ? `<p class="small muted" style="margin:14px 0 4px"><b>เห็นเฉพาะแอดมิน</b> · เปิดสิทธิ์ไว้ได้ แต่สมาชิกทั่วไปจะยังไม่เห็นวิชาเหล่านี้</p>${adminCs.map(group).join('')}` : ''}
     <b>ใช้ได้กี่วัน (นับจากวันนี้)</b>
     <label class="opt"><input type="checkbox" id="forever"><span style="flex:1"><b>ใช้งานได้ตลอด</b><div class="small muted">ไม่มีวันหมดอายุ จนกว่าแอดมินจะปิดสิทธิ์</div></span></label>
     <div class="row" style="margin:6px 0">${[7, 30, 60, 90, 180, 365].map((d) => `<button class="btn ghost dd" data-d="${d}" style="min-height:36px;padding:4px 12px">${d}</button>`).join('')}</div>
@@ -1327,8 +1339,19 @@ function grantModal(x) {
   };
   upd(); $('#days').oninput = upd; $('#forever').onchange = upd;
   document.querySelectorAll('.dd').forEach((b) => (b.onclick = () => { $('#days').value = b.dataset.d; upd(); }));
-  $('#all').onclick = () => document.querySelectorAll('.gs').forEach((c) => (c.checked = true));
-  document.querySelectorAll('.allc').forEach((b) => (b.onclick = () => document.querySelectorAll('.gs[data-c="' + b.dataset.c + '"]').forEach((c) => (c.checked = true))));
+  const count = () => document.querySelectorAll('.gc').forEach((g) => {
+    const all = [...g.querySelectorAll('.gs')], n = all.filter((c) => c.checked).length;
+    g.querySelector('.gn').textContent = `เลือก ${n}/${all.length} ชุด`;
+    g.querySelector('.allc').textContent = n === all.length ? 'ไม่เลือก' : 'เลือกทั้งวิชา';
+  });
+  count();
+  document.querySelectorAll('.gs').forEach((c) => (c.onchange = count));
+  $('#all').onclick = () => { document.querySelectorAll('.gs').forEach((c) => { if (MEMBER_COURSES.has(c.dataset.c)) c.checked = true; }); count(); };
+  document.querySelectorAll('.allc').forEach((b) => (b.onclick = (e) => {
+    e.preventDefault();
+    const all = [...document.querySelectorAll('.gs[data-c="' + b.dataset.c + '"]')], on = !all.every((c) => c.checked);
+    all.forEach((c) => (c.checked = on)); count();
+  }));
   $('#mx').onclick = closeModal;
   const done = (err) => { if (err) { $('#gmsg').textContent = err.message; $('#gmsg').className = 'small fail'; return; } closeModal(); adminView(); };
   $('#save').onclick = async () => {
@@ -1336,7 +1359,7 @@ function grantModal(x) {
     if (!forever && !(days > 0)) { $('#gmsg').textContent = 'ใส่จำนวนวันก่อน หรือติ๊ก ใช้งานได้ตลอด'; return; }
     const exp = forever ? FOREVER : new Date(Date.now() + days * 86400000).toISOString();
     const on = [...document.querySelectorAll('.gs')].filter((c) => c.checked).map((c) => c.value);
-    const off = SHEETS.map((s) => s.sheet).filter((s) => !on.includes(s) && has(s));
+    const off = sheets.map((s) => s.sheet).filter((s) => !on.includes(s) && has(s));
     $('#save').disabled = true;
     if (on.length) { const { error } = await sb.from('access').upsert(on.map((sheet) => ({ user_id: x.u.id, sheet, expires_at: exp, granted_at: new Date().toISOString() }))); if (error) return done(error); }
     if (off.length) { const { error } = await sb.from('access').delete().eq('user_id', x.u.id).in('sheet', off); if (error) return done(error); }
@@ -1410,7 +1433,7 @@ async function adminContent() {
   };
 }
 async function listPdfs() {
-  const { data, error } = await sb.storage.from('pdf').list('', { limit: 100 });
+  const { data, error } = await sb.storage.from('pdf').list('', { limit: 1000 });
   const el = $('#flist'); if (!el) return;
   el.innerHTML = error ? esc(error.message) : data.filter((f) => f.id).length ? 'ไฟล์ในระบบ: ' + data.filter((f) => f.id).map((f) => esc(f.name)).join(', ') : 'ยังไม่มีไฟล์ PDF';
 }
