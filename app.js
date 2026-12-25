@@ -205,12 +205,32 @@ document.addEventListener('click', (e) => {
 
 function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
 
+// หน้าที่ปุ่มย้อนกลับด้านบนพาไป คืนค่าว่างเมื่อเป็นหน้าแรกหรือหน้านั้นมี backbar() ในตัวแล้ว
+function backTo(name, arg, arg2) {
+  const trial = ((name === 'quiz' ? S.session : S.last) || {}).mode === 'trial';
+  if (name === 'review') return 'result';
+  if (name === 'quiz' || name === 'result') return trial || !ME ? 'trial' : 'home';
+  if (!ME) return ['trial', 'jobs', 'contact', 'register'].includes(name) ? 'login' : '';
+  if (name === 'read' && arg) { const s = SHEETS.find((x) => String(x.sheet) === arg); return arg2 !== undefined ? 'read/' + arg : s ? 'readc/' + s.course : 'read'; }
+  if (name === 'cards') return 'read/' + arg;
+  if (name === 'admin') return 'account';
+  if (name === 'exam' && arg && !quizSheets(arg).length) return 'course/' + arg;   // วิชาที่ยังไม่มีข้อสอบแสดงหน้ารวมที่ไม่มี backbar()
+  if (['topics', 'exam', 'readc', 'files'].includes(name)) return arg ? '' : 'home';
+  return ['read', 'jobs', 'wrong', 'history', 'contact', 'account'].includes(name) ? 'home' : '';
+}
+function renderBack(to) {
+  const el = $('#backrow');
+  if (!el) return;
+  el.hidden = !to;
+  el.innerHTML = to ? `<a href="#${to}">${ic('back', 20)}ย้อนกลับ</a>` : '';
+}
 function route() {
   stopTimer();
   closeModal();
   $('#topright').innerHTML = '';
   const h = location.hash.slice(1) || 'home';
   const [name, arg, arg2] = h.split('/');
+  renderBack(backTo(name, arg, arg2));
   if (name === 'newpass' || name === 'reset') { renderNav('newpass'); return newPassView(name === 'reset' ? arg : null); }
   renderAnnounce();
   if (!ME) {
