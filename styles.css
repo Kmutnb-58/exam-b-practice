@@ -546,6 +546,13 @@ a.topic{color:var(--ink);text-decoration:none}
 .job p{margin:4px 0}
 .job ul{margin:8px 0 12px;padding-left:20px}
 .job .job-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.job-find{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px}
+.job-find[hidden]{display:none}
+.job-find .fld{margin:0;min-width:0}
+.job-find input,.job-find select{width:100%;margin-top:4px}
+@media (max-width:600px){.job-find{grid-template-columns:1fr}}
+.job .job-org{margin:2px 0}
+.job-more{width:100%}
 .job-cat{margin:20px 0}
 .job-cat>summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;margin-bottom:8px;border-bottom:2px solid var(--line);list-style:none}
 .job-cat>summary::-webkit-details-marker{display:none}
