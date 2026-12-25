@@ -517,6 +517,17 @@ body.focus #usr .outl{display:none}
 .t41-ans{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;line-height:1.7;background:var(--card);resize:vertical}
 .t41-q{width:100%;margin:8px 0 10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;background:var(--card)}
 
+/* ---------- ข้อสอบอัตนัยจำลอง (#essay) ---------- */
+.es-q p{margin:0 0 10px;line-height:1.8}
+.es-q p:last-child{margin-bottom:0}
+.es-key h4:first-of-type{margin-top:0}
+.es-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;margin-top:8px}
+.es-score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.es-score label{font-size:14px;font-weight:600}
+.es-score select{display:block;width:100%;min-height:44px;margin:4px 0 2px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 8px}
+.es-score small{color:var(--muted);font-weight:400}
+a.topic{color:var(--ink);text-decoration:none}
+
 /* หน้าเปิดสิทธิ์: กล่องวิชาแบบพับได้ */
 .gc{border:1px solid var(--line);border-radius:14px;margin:8px 0;padding:0 12px}
 .gc[open]{padding-bottom:8px}
