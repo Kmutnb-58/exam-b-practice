@@ -545,4 +545,11 @@ a.topic{color:var(--ink);text-decoration:none}
 .job-h .pill{flex:none;margin-top:3px}
 .job p{margin:4px 0}
 .job ul{margin:8px 0 12px;padding-left:20px}
+.job .job-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.job-d{margin:8px 0}
+.job-d summary{cursor:pointer;font-weight:600;padding:6px 0}
+.job-d dl{margin:4px 0 12px}
+.job-d dt{font-weight:600;margin-top:10px}
+.job-d dd{margin:2px 0 0;overflow-wrap:anywhere}
+.job-d dd .muted{display:block}
 .fld textarea{display:block;width:100%;margin-top:4px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;color:var(--ink)}

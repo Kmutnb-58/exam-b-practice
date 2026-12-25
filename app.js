@@ -687,12 +687,22 @@ function footHtml() {
   </div><div class="f-c">© ${new Date().getFullYear() + 543} ห้องฝึกหมีน้อย</div>`;
 }
 
-/* ---------- งานราชการที่ต้องผ่าน ก.พ. ---------- */
+/* ---------- งานราชการ ---------- */
 const todayTH = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });   // YYYY-MM-DD
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const fmtYmd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
-let jobTab = 'open';
+let jobTab = 'open', jobFilter = 'all';
+const JOB_EXAM = { ocsc: 'ต้องผ่านภาค ก. ของ ก.พ.', either: 'ใช้ผล ก.พ. หรือภาค ก. ของหน่วยงานได้', own: 'ไม่ต้องใช้ผล ก.พ.' };
+const JOB_KIND = { civil: 'ข้าราชการ', uniform: 'ตำรวจ ทหาร', enterprise: 'รัฐวิสาหกิจ', contract: 'พนักงานราชการและสัญญาจ้าง' };
+const JOB_GROUP = { 'วิศวกรรม': 'วุฒิวิศวกรรม', 'สายช่าง': 'สายช่าง ปวส.', 'ทุกสาขา': 'วิศวะสมัครได้ รับทุกสาขา' };
+const lines = (x) => (x || '').split('\n').map((y) => y.trim()).filter(Boolean);
+// details เก็บบรรทัดละ 1 ตำแหน่ง: ตำแหน่ง | อัตรา | คุณสมบัติ | เงินเดือน | กลุ่ม
+const jobPos = (j) => lines(j.details).map((l) => { const [name, n, qual, pay, group] = l.split('|').map((x) => x.trim()); return { name, n, qual, pay, group }; });
+const jobHas = (j, ...g) => jobPos(j).some((p) => g.includes(p.group));
+const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own' || j.exam_a === 'either'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform']];
+// ไฟล์บนเว็บหน่วยงานรัฐเรียกว่าประกาศตัวจริง ไฟล์ที่เว็บอื่นเก็บไว้เรียกว่าสำเนา
+const isGovHost = (u) => { try { return /\.(go|mi|ac|or)\.th$/.test(new URL(u).hostname); } catch { return false; } };
 function jobState(j, t) {
   if (!j.published) return { k: 'draft', text: 'ร่าง', cls: '' };
   if (t > j.closes) return { k: 'closed', text: 'ปิดรับสมัครแล้ว', cls: '' };
@@ -701,48 +711,62 @@ function jobState(j, t) {
   return { k: 'open', text: n === 0 ? 'ปิดรับวันนี้' : 'ปิดรับในอีก ' + n + ' วัน', cls: n <= 7 ? 'st-expired' : 'st-active' };
 }
 function jobCard(j, t) {
-  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url);
+  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), pos = jobPos(j), notes = lines(j.notes);
   const prep = j.course && COURSES[j.course] && (ME ? SHEETS.some((s) => s.course === j.course) : MEMBER_COURSES.has(j.course));
   return `<article class="card job"><div class="job-h"><h3>${esc(j.agency)}</h3><span class="pill ${st.cls}">${esc(st.text)}</span></div>
     <p class="small muted">${j.total ? '<b>' + j.total.toLocaleString('th-TH') + ' อัตรา</b> · ' : ''}รับสมัคร ${fmtYmd(j.opens)} – ${fmtYmd(j.closes)}</p>
-    <ul>${j.positions.split('\n').filter((x) => x.trim()).map((x) => `<li>${esc(x.trim())}</li>`).join('')}</ul>
+    ${JOB_EXAM[j.exam_a] ? `<p class="job-tags"><span class="pill">${esc(JOB_KIND[j.kind] || '')}</span><span class="pill">${JOB_EXAM[j.exam_a]}</span></p>` : ''}
+    ${pos.length ? `<details class="job-d"${jobFilter === 'eng' ? ' open' : ''}><summary>ตำแหน่งและคุณสมบัติ (${pos.length})</summary><dl>${pos.map((p) => `<dt>${esc(p.name)}${p.n ? ` <span class="muted">${esc(p.n)} อัตรา</span>` : ''}${JOB_GROUP[p.group] ? ` <span class="pill st-active">${JOB_GROUP[p.group]}</span>` : ''}</dt><dd>${esc(p.qual || '')}${p.pay ? `<span class="muted">เงินเดือน ${esc(p.pay)} บาท</span>` : ''}</dd>`).join('')}</dl></details>`
+      : `<ul>${lines(j.positions).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`}
+    ${notes.length ? `<details class="job-d"><summary>เงื่อนไขการสมัคร</summary><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <div class="row">${apply ? `<a class="btn pri" href="${esc(apply)}" target="_blank" rel="noopener">เว็บรับสมัคร</a>` : ''}
+      ${ann ? `<a class="btn" href="${esc(ann)}" target="_blank" rel="noopener">${isGovHost(ann) ? 'ประกาศตัวจริง' : 'สำเนาประกาศ'}</a>` : ''}
       ${prep ? `<a class="btn" href="#${ME ? 'course/' + esc(j.course) : 'register'}">${ME ? 'เตรียมสอบ' : 'สมัครเพื่อเตรียมสอบ'}</a>` : ''}
       ${isAdmin() ? `<button class="btn ghost" data-job="${j.id}">แก้ไข</button>` : ''}</div>
     <p class="ref">ตรวจข้อมูลเมื่อ ${fmtDay(j.checked_at)}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">ที่มา</a>` : ''}</p></article>`;
 }
 async function jobsView() {
   const here = () => location.hash.slice(1).split('/')[0] === 'jobs';
-  $('#app').innerHTML = '<h1>งานราชการที่ต้องผ่าน ก.พ.</h1><p class="loading">กำลังโหลดประกาศ…</p>';
+  $('#app').innerHTML = '<h1>งานราชการที่เปิดรับสมัคร</h1><p class="loading">กำลังโหลดประกาศ…</p>';
   const { data, error } = await sb.from('gov_jobs').select('*').order('closes');
   if (!here()) return;
   const t = todayTH(), all = error ? [] : data;
   const tabs = [['open', 'เปิดรับอยู่'], ['soon', 'กำลังจะเปิด'], ['closed', 'ปิดแล้ว']].concat(isAdmin() ? [['draft', 'ร่าง']] : []);
-  const by = (k) => all.filter((j) => jobState(j, t).k === k);
+  const pass = (k) => JOB_FILTERS.find((f) => f[0] === k)[2];
+  const by = (k, f = jobFilter) => all.filter((j) => jobState(j, t).k === k && pass(f)(j));
   const draw = () => {
     if (!tabs.some(([k]) => k === jobTab)) jobTab = 'open';
     const list = by(jobTab);
     if (jobTab === 'closed') list.reverse();
-    $('#app').innerHTML = `<h1>งานราชการที่ต้องผ่าน ก.พ.</h1>
-      <p class="muted small">สอบบรรจุข้าราชการที่ใช้ผลสอบภาค ก. ของสำนักงาน ก.พ. ตรวจคุณสมบัติและวันรับสมัครจากประกาศของหน่วยงานอีกครั้งก่อนสมัคร</p>
+    else list.sort((a, b) => jobHas(b, 'วิศวกรรม') - jobHas(a, 'วิศวกรรม'));   // วุฒิวิศวกรรมขึ้นก่อน ที่เหลือเรียงตามวันปิดรับ
+    $('#app').innerHTML = `<h1>งานราชการที่เปิดรับสมัคร</h1>
+      <p class="muted small">งานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
       ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
       <div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${by(k).length})</button>`).join('')}</div>
+      <div class="chips" style="margin-bottom:12px" role="group" aria-label="กรองประกาศ">${JOB_FILTERS.map(([k, l]) => `<button class="btn ${k === jobFilter ? 'pri' : ''}" data-jf="${k}" aria-pressed="${k === jobFilter}">${l} (${by(jobTab, k).length})</button>`).join('')}</div>
       ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : list.map((j) => jobCard(j, t)).join('') || '<div class="card empty">ยังไม่มีประกาศในกลุ่มนี้</div>'}`;
     document.querySelectorAll('[data-jt]').forEach((b) => (b.onclick = () => { jobTab = b.dataset.jt; draw(); }));
+    document.querySelectorAll('[data-jf]').forEach((b) => (b.onclick = () => { jobFilter = b.dataset.jf; draw(); }));
     document.querySelectorAll('[data-job]').forEach((b) => (b.onclick = () => jobModal(all.find((j) => j.id === +b.dataset.job))));
     if ($('#jobadd')) $('#jobadd').onclick = () => jobModal(null);
   };
   draw();
 }
 function jobModal(j) {
-  const v = j || { published: true }, val = (k) => esc(v[k] ?? '');
+  const v = j || { published: true }, val = (k) => esc(v[k] ?? ''), opts = (o, cur) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${l}</option>`).join('');
   openModal(`<h2 style="margin-top:0">${j ? 'แก้ไขประกาศ' : 'เพิ่มประกาศ'}</h2><form id="jf">
     <label class="fld">หน่วยงาน<input name="agency" required minlength="2" maxlength="200" value="${val('agency')}"></label>
     <label class="fld">ตำแหน่ง (บรรทัดละ 1 ตำแหน่ง)<textarea name="positions" required minlength="2" maxlength="2000" rows="4" placeholder="นิติกรปฏิบัติการ 3 อัตรา (ป.ตรี นิติศาสตร์)">${val('positions')}</textarea></label>
+    <label class="fld">คุณสมบัติแต่ละตำแหน่ง (บรรทัดละ 1 ตำแหน่ง คั่นด้วย | ตามลำดับ ตำแหน่ง อัตรา คุณสมบัติ เงินเดือน กลุ่ม)<textarea name="details" maxlength="12000" rows="6" placeholder="วิศวกรโยธาปฏิบัติการ | 1 | ป.ตรี วิศวกรรมโยธา และมีใบอนุญาต | 18,150–19,970 | วิศวกรรม">${val('details')}</textarea></label>
+    <p class="small muted">กลุ่มใส่ได้ 3 แบบ คือ วิศวกรรม, สายช่าง หรือ ทุกสาขา (ป.ตรี ทุกสาขา) เว้นว่างได้</p>
+    <label class="fld">เงื่อนไขการสมัคร (บรรทัดละ 1 ข้อ)<textarea name="notes" maxlength="4000" rows="4">${val('notes')}</textarea></label>
+    <label class="fld">ภาค ก.<select name="exam_a" style="width:100%;margin-top:4px">${opts(JOB_EXAM, v.exam_a)}</select></label>
+    <label class="fld">ประเภทงาน<select name="kind" style="width:100%;margin-top:4px">${opts(JOB_KIND, v.kind)}</select></label>
     <label class="fld">จำนวนอัตรารวม<input name="total" type="number" min="1" value="${val('total')}"></label>
     <label class="fld">วันเปิดรับสมัคร<input name="opens" type="date" required value="${val('opens')}"></label>
     <label class="fld">วันปิดรับสมัคร<input name="closes" type="date" required value="${val('closes')}"></label>
     <label class="fld">ลิงก์เว็บรับสมัคร<input name="apply_url" type="url" placeholder="https://" value="${val('apply_url')}"></label>
+    <label class="fld">ลิงก์ไฟล์ประกาศของหน่วยงาน<input name="announce_url" type="url" placeholder="https://" value="${val('announce_url')}"></label>
     <label class="fld">ลิงก์ที่มา<input name="source_url" type="url" placeholder="https://" value="${val('source_url')}"></label>
     <label class="fld">วิชาเตรียมสอบในเว็บ<select name="course" style="width:100%;margin-top:4px"><option value="">ไม่มี</option>${courses(SHEETS).map((c) => `<option value="${esc(c)}" ${c === v.course ? 'selected' : ''}>${esc(courseName(c))}</option>`).join('')}</select></label>
     <label class="opt"><input name="published" type="checkbox" ${v.published ? 'checked' : ''}><span>เผยแพร่ให้ทุกคนเห็น</span></label>
@@ -753,7 +777,7 @@ function jobModal(j) {
   $('#jf').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target), g = (k) => (f.get(k) || '').trim();
-    const row = { agency: g('agency'), positions: g('positions'), total: +g('total') || null, opens: g('opens'), closes: g('closes'), apply_url: g('apply_url') || null, source_url: g('source_url') || null, course: g('course') || null, published: f.has('published'), checked_at: new Date().toISOString() };
+    const row = { agency: g('agency'), positions: g('positions'), total: +g('total') || null, opens: g('opens'), closes: g('closes'), apply_url: g('apply_url') || null, source_url: g('source_url') || null, announce_url: g('announce_url') || null, details: g('details') || null, notes: g('notes') || null, exam_a: g('exam_a'), kind: g('kind'), course: g('course') || null, published: f.has('published'), checked_at: new Date().toISOString() };
     if (row.closes < row.opens) { $('#jmsg').textContent = 'วันปิดรับสมัครต้องไม่ก่อนวันเปิด'; return; }
     $('#jsave').disabled = true;
     const { error } = await (j ? sb.from('gov_jobs').update(row).eq('id', j.id) : sb.from('gov_jobs').insert(row));
