@@ -214,13 +214,13 @@ function route() {
   renderAnnounce();
   if (!ME) {
     renderNav(name);
-    const pub = { trial: trialView, quiz, result, review, contact: contactView, forgot: forgotView };
+    const pub = { trial: trialView, quiz, result, review, contact: contactView, forgot: forgotView, jobs: jobsView };
     if (!pub[name]) return authView(name === 'register' ? 'register' : 'login');
-    if (name !== 'contact' && name !== 'forgot' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
+    if (name !== 'contact' && name !== 'forgot' && name !== 'jobs' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
     pub[name](arg, arg2); window.scrollTo(0, 0); return;
   }
   if ((name === 'admin' || name === 'files' || name === 't41216') && !isAdmin()) return go('home');
-  const views = { t41216: t41216View, home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, files: filesView, account: accountView, contact: contactView, trial: () => go('exam') };
+  const views = { t41216: t41216View, home, cat: catView, course: courseView, readc: readHome, read: readView, cards: cardsView, topics, exam: examSetup, quiz, result, review, history, wrong: wrongView, admin: adminView, files: filesView, account: accountView, contact: contactView, jobs: jobsView, trial: () => go('exam') };
   renderNav(name);
   (views[name] || home)(arg, arg2);
   window.scrollTo(0, 0);
@@ -647,10 +647,10 @@ function renderNav(name) {
   document.body.classList.toggle('focus', focus);
   if (!tn) return;
   if (focus) { tn.innerHTML = ''; return; }
-  const items = ME ? [['home', 'home', 'หน้าแรก'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['contact', 'chat', 'ติดต่อแอดมิน'], ['account', 'user', 'บัญชี']]
-    : [['login', 'home', 'หน้าแรก'], ['trial', 'pen', 'ลองฟรี'], ['register', 'user', 'สมัครสมาชิก'], ['contact', 'chat', 'ติดต่อแอดมิน']];
-  const cur = ME ? ({ wrong: 'wrong', history: 'history', account: 'account', admin: 'account', contact: 'contact' }[name] || 'home')
-    : ({ trial: 'trial', register: 'register', contact: 'contact', result: 'trial', review: 'trial' }[name] || 'login');
+  const items = ME ? [['home', 'home', 'หน้าแรก'], ['jobs', 'bank', 'งานราชการ'], ['wrong', 'redo', 'ทวนข้อผิด'], ['history', 'chart', 'ประวัติ'], ['contact', 'chat', 'ติดต่อแอดมิน'], ['account', 'user', 'บัญชี']]
+    : [['login', 'home', 'หน้าแรก'], ['trial', 'pen', 'ลองฟรี'], ['jobs', 'bank', 'งานราชการ'], ['register', 'user', 'สมัครสมาชิก'], ['contact', 'chat', 'ติดต่อแอดมิน']];
+  const cur = ME ? ({ wrong: 'wrong', history: 'history', account: 'account', admin: 'account', contact: 'contact', jobs: 'jobs' }[name] || 'home')
+    : ({ trial: 'trial', register: 'register', contact: 'contact', jobs: 'jobs', result: 'trial', review: 'trial' }[name] || 'login');
   tn.innerHTML = items.map(([h, k, l]) => `<a href="#${h}" class="${h === cur ? 'on' : ''}" ${h === cur ? 'aria-current="page"' : ''}>${ic(k, 18)}<span>${l}</span></a>`).join('');
 }
 function renderAnnounce() {
@@ -664,11 +664,92 @@ function footHtml() {
   return `<div class="f-in">
     <div class="f-b"><div class="sb"><img class="logo sm" src="logo.jpg" alt=""><b>ห้องฝึก<em>หมีน้อย</em></b></div>
       <p>ชีทสรุปอ่านแทนต้นฉบับ ข้อสอบแนวพร้อมเฉลยทุกข้อ และสอบจับเวลาเสมือนจริง สำหรับสอบภาค ข.</p></div>
-    <div><h4>เมนู</h4><a href="#home">หน้าแรก</a><a href="#trial">ลองฟรี ${TRIAL_N} ข้อ</a><a href="#exam">สอบจับเวลา</a><a href="#wrong">ทวนข้อผิด</a><a href="#history">ประวัติคะแนน</a></div>
+    <div><h4>เมนู</h4><a href="#home">หน้าแรก</a><a href="#trial">ลองฟรี ${TRIAL_N} ข้อ</a><a href="#jobs">งานราชการ</a><a href="#exam">สอบจับเวลา</a><a href="#wrong">ทวนข้อผิด</a><a href="#history">ประวัติคะแนน</a></div>
     <div><h4>ช่วยเหลือ</h4><a href="#contact">ติดต่อแอดมิน</a><a href="#register">สมัครสมาชิก</a><a href="#login">เข้าสู่ระบบ</a><a href="#account">สิทธิ์การใช้งาน</a></div>
     <div><h4>ติดต่อเรา</h4><div class="chips"><a class="chip" href="${LINE_URL}" target="_blank" rel="noopener">${ic('chat', 16)}LINE: ${esc(CONTACT.line)}</a></div>
       <p class="f-note">ข้อสอบแนวแต่งขึ้นเพื่อฝึก ไม่ใช่ข้อสอบจริง</p></div>
   </div><div class="f-c">© ${new Date().getFullYear() + 543} ห้องฝึกหมีน้อย</div>`;
+}
+
+/* ---------- งานราชการที่ต้องผ่าน ก.พ. ---------- */
+const todayTH = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });   // YYYY-MM-DD
+const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+const fmtYmd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+let jobTab = 'open';
+function jobState(j, t) {
+  if (!j.published) return { k: 'draft', text: 'ร่าง', cls: '' };
+  if (t > j.closes) return { k: 'closed', text: 'ปิดรับสมัครแล้ว', cls: '' };
+  if (t < j.opens) return { k: 'soon', text: 'เปิดรับ ' + fmtYmd(j.opens), cls: 'st-pending' };
+  const n = dayDiff(j.closes, t);
+  return { k: 'open', text: n === 0 ? 'ปิดรับวันนี้' : 'ปิดรับในอีก ' + n + ' วัน', cls: n <= 7 ? 'st-expired' : 'st-active' };
+}
+function jobCard(j, t) {
+  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url);
+  const prep = j.course && COURSES[j.course] && (ME ? SHEETS.some((s) => s.course === j.course) : MEMBER_COURSES.has(j.course));
+  return `<article class="card job"><div class="job-h"><h3>${esc(j.agency)}</h3><span class="pill ${st.cls}">${esc(st.text)}</span></div>
+    <p class="small muted">${j.total ? '<b>' + j.total.toLocaleString('th-TH') + ' อัตรา</b> · ' : ''}รับสมัคร ${fmtYmd(j.opens)} – ${fmtYmd(j.closes)}</p>
+    <ul>${j.positions.split('\n').filter((x) => x.trim()).map((x) => `<li>${esc(x.trim())}</li>`).join('')}</ul>
+    <div class="row">${apply ? `<a class="btn pri" href="${esc(apply)}" target="_blank" rel="noopener">เว็บรับสมัคร</a>` : ''}
+      ${prep ? `<a class="btn" href="#${ME ? 'course/' + esc(j.course) : 'register'}">${ME ? 'เตรียมสอบ' : 'สมัครเพื่อเตรียมสอบ'}</a>` : ''}
+      ${isAdmin() ? `<button class="btn ghost" data-job="${j.id}">แก้ไข</button>` : ''}</div>
+    <p class="ref">ตรวจข้อมูลเมื่อ ${fmtDay(j.checked_at)}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">ที่มา</a>` : ''}</p></article>`;
+}
+async function jobsView() {
+  const here = () => location.hash.slice(1).split('/')[0] === 'jobs';
+  $('#app').innerHTML = '<h1>งานราชการที่ต้องผ่าน ก.พ.</h1><p class="loading">กำลังโหลดประกาศ…</p>';
+  const { data, error } = await sb.from('gov_jobs').select('*').order('closes');
+  if (!here()) return;
+  const t = todayTH(), all = error ? [] : data;
+  const tabs = [['open', 'เปิดรับอยู่'], ['soon', 'กำลังจะเปิด'], ['closed', 'ปิดแล้ว']].concat(isAdmin() ? [['draft', 'ร่าง']] : []);
+  const by = (k) => all.filter((j) => jobState(j, t).k === k);
+  const draw = () => {
+    if (!tabs.some(([k]) => k === jobTab)) jobTab = 'open';
+    const list = by(jobTab);
+    if (jobTab === 'closed') list.reverse();
+    $('#app').innerHTML = `<h1>งานราชการที่ต้องผ่าน ก.พ.</h1>
+      <p class="muted small">สอบบรรจุข้าราชการที่ใช้ผลสอบภาค ก. ของสำนักงาน ก.พ. ตรวจคุณสมบัติและวันรับสมัครจากประกาศของหน่วยงานอีกครั้งก่อนสมัคร</p>
+      ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
+      <div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${by(k).length})</button>`).join('')}</div>
+      ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : list.map((j) => jobCard(j, t)).join('') || '<div class="card empty">ยังไม่มีประกาศในกลุ่มนี้</div>'}`;
+    document.querySelectorAll('[data-jt]').forEach((b) => (b.onclick = () => { jobTab = b.dataset.jt; draw(); }));
+    document.querySelectorAll('[data-job]').forEach((b) => (b.onclick = () => jobModal(all.find((j) => j.id === +b.dataset.job))));
+    if ($('#jobadd')) $('#jobadd').onclick = () => jobModal(null);
+  };
+  draw();
+}
+function jobModal(j) {
+  const v = j || { published: true }, val = (k) => esc(v[k] ?? '');
+  openModal(`<h2 style="margin-top:0">${j ? 'แก้ไขประกาศ' : 'เพิ่มประกาศ'}</h2><form id="jf">
+    <label class="fld">หน่วยงาน<input name="agency" required minlength="2" maxlength="200" value="${val('agency')}"></label>
+    <label class="fld">ตำแหน่ง (บรรทัดละ 1 ตำแหน่ง)<textarea name="positions" required minlength="2" maxlength="2000" rows="4" placeholder="นิติกรปฏิบัติการ 3 อัตรา (ป.ตรี นิติศาสตร์)">${val('positions')}</textarea></label>
+    <label class="fld">จำนวนอัตรารวม<input name="total" type="number" min="1" value="${val('total')}"></label>
+    <label class="fld">วันเปิดรับสมัคร<input name="opens" type="date" required value="${val('opens')}"></label>
+    <label class="fld">วันปิดรับสมัคร<input name="closes" type="date" required value="${val('closes')}"></label>
+    <label class="fld">ลิงก์เว็บรับสมัคร<input name="apply_url" type="url" placeholder="https://" value="${val('apply_url')}"></label>
+    <label class="fld">ลิงก์ที่มา<input name="source_url" type="url" placeholder="https://" value="${val('source_url')}"></label>
+    <label class="fld">วิชาเตรียมสอบในเว็บ<select name="course" style="width:100%;margin-top:4px"><option value="">ไม่มี</option>${courses(SHEETS).map((c) => `<option value="${esc(c)}" ${c === v.course ? 'selected' : ''}>${esc(courseName(c))}</option>`).join('')}</select></label>
+    <label class="opt"><input name="published" type="checkbox" ${v.published ? 'checked' : ''}><span>เผยแพร่ให้ทุกคนเห็น</span></label>
+    <p id="jmsg" class="small fail" role="alert"></p>
+    <div class="row">${j ? '<button type="button" class="btn ghost" id="jdel" style="color:var(--bad)">ลบ</button>' : ''}<span style="flex:1"></span><button type="button" class="btn ghost" id="jcancel">ยกเลิก</button><button class="btn pri" id="jsave">บันทึก</button></div></form>`);
+  const msg = (e) => { $('#jmsg').textContent = e.code === '23505' ? 'มีประกาศของหน่วยงานนี้ที่เปิดรับวันเดียวกันอยู่แล้ว' : 'บันทึกไม่สำเร็จ: ' + e.message; };
+  $('#jcancel').onclick = closeModal;
+  $('#jf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), g = (k) => (f.get(k) || '').trim();
+    const row = { agency: g('agency'), positions: g('positions'), total: +g('total') || null, opens: g('opens'), closes: g('closes'), apply_url: g('apply_url') || null, source_url: g('source_url') || null, course: g('course') || null, published: f.has('published'), checked_at: new Date().toISOString() };
+    if (row.closes < row.opens) { $('#jmsg').textContent = 'วันปิดรับสมัครต้องไม่ก่อนวันเปิด'; return; }
+    $('#jsave').disabled = true;
+    const { error } = await (j ? sb.from('gov_jobs').update(row).eq('id', j.id) : sb.from('gov_jobs').insert(row));
+    if (error) { if ($('#jsave')) { $('#jsave').disabled = false; msg(error); } return; }
+    closeModal(); jobsView();
+  };
+  if (j) $('#jdel').onclick = async () => {
+    if (!confirm('ลบประกาศนี้?')) return;
+    const { error } = await sb.from('gov_jobs').delete().eq('id', j.id);
+    if (error) return msg(error);
+    closeModal(); jobsView();
+  };
 }
 
 /* ---------- topic practice ---------- */
