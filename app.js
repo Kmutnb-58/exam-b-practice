@@ -694,7 +694,8 @@ const todayTH = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/B
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const fmtYmd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
-let jobTab = 'open', jobFilter = 'all';
+let jobTab = 'open', jobFilter = 'all', jobQ = '', jobOrgSel = '';
+const JOB_PAGE = 10;         // จำนวนประกาศที่แสดงก่อนในแต่ละหมวด
 const jobShut = new Set();   // หมวดที่ผู้ใช้พับไว้
 let FOLLOWS = null;          // Set ของ id ประกาศที่สมาชิกติดตาม, null = ยังไม่ล็อกอินหรือโหลดไม่ได้
 const JOB_EXAM = { ocsc: 'ต้องผ่านภาค ก. ของ ก.พ.', either: 'ใช้ผล ก.พ. หรือภาค ก. ของหน่วยงานได้', own: 'ไม่ต้องใช้ผล ก.พ.' };
@@ -713,12 +714,19 @@ const JOB_CATS = [
 const jobCat = (j) => JOB_CATS.find((c) => c[2](j))[0];
 const JOB_GROUP = { 'วิศวกรรม': 'วุฒิวิศวกรรม', 'สายช่าง': 'สายช่าง ปวส.', 'ทุกสาขา': 'วิศวะสมัครได้ รับทุกสาขา' };
 const lines = (x) => (x || '').split('\n').map((y) => y.trim()).filter(Boolean);
+// บรรทัดแรกของ notes ที่ขึ้นต้นด้วย "สังกัด:" คือกระทรวงหรือกลุ่มของหน่วยงาน ไม่ใช่เงื่อนไขการสมัคร
+const jobOrg = (j) => (/^สังกัด:\s*(.+)$/.exec(lines(j.notes)[0] || '') || [])[1] || '';
+const jobMatch = (j) => {
+  if (jobOrgSel && jobOrg(j) !== jobOrgSel) return false;
+  const text = [j.agency, j.positions, j.details, j.notes, j.kind_note].join(' ').toLowerCase();
+  return jobQ.toLowerCase().split(/\s+/).every((w) => text.includes(w));
+};
 // details เก็บบรรทัดละ 1 ตำแหน่ง: ตำแหน่ง | อัตรา | คุณสมบัติ | เงินเดือน | กลุ่ม
 const jobPos = (j) => lines(j.details).map((l) => { const [name, n, qual, pay, group] = l.split('|').map((x) => x.trim()); return { name, n, qual, pay, group }; });
 const jobHas = (j, ...g) => jobPos(j).some((p) => g.includes(p.group));
 // ป.ตรี วิศวกรรมเครื่องกลสมัครได้: รับทางเครื่องกล รับวิศวกรรมศาสตร์ทุกทาง หรือรับทุกสาขา
 const isMech = (p) => p.group === 'ทุกสาขา' || (p.group === 'วิศวกรรม' && /เครื่องกล|วิศวกรรมศาสตร์/.test(p.qual) && !/ป\.โท/.test(p.qual));
-const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['mech', 'ป.ตรี วิศวะเครื่องกล', (j) => jobPos(j).some(isMech)], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency)]];
+const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['mech', 'ป.ตรี วิศวะเครื่องกล', (j) => jobPos(j).some(isMech)], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency + jobOrg(j))]];
 // ไฟล์บนเว็บหน่วยงานรัฐเรียกว่าประกาศตัวจริง ไฟล์ที่เว็บอื่นเก็บไว้เรียกว่าสำเนา
 const isGovHost = (u) => { try { return /\.(go|mi|ac|or)\.th$/.test(new URL(u).hostname); } catch { return false; } };
 function jobState(j, t) {
@@ -753,9 +761,10 @@ async function followCard() {
     <ul class="fjobs">${js.slice(0, 5).map((j) => { const st = jobState(j, t); return `<li><span>${esc(j.agency)}</span><span class="pill ${st.cls}">${esc(st.text)}</span></li>`; }).join('')}</ul></section>`;
 }
 function jobCard(j, t) {
-  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), allPos = jobPos(j), mech = jobFilter === 'mech' && jobTab !== 'follow', pos = mech ? allPos.filter(isMech) : allPos, notes = lines(j.notes);
+  const st = jobState(j, t), src = webUrl(j.source_url), apply = webUrl(j.apply_url), ann = webUrl(j.announce_url), allPos = jobPos(j), mech = jobFilter === 'mech' && jobTab !== 'follow', pos = mech ? allPos.filter(isMech) : allPos, org = jobOrg(j), notes = lines(j.notes).slice(org ? 1 : 0);
   const prep = j.course && COURSES[j.course] && (ME ? SHEETS.some((s) => s.course === j.course) : MEMBER_COURSES.has(j.course));
   return `<article class="card job"><div class="job-h"><h3>${esc(j.agency)}</h3><span class="pill ${st.cls}">${esc(st.text)}</span></div>
+    ${org && org !== j.agency ? `<p class="small job-org">สังกัด ${esc(org)}</p>` : ''}
     <p class="small muted">${j.total ? '<b>' + j.total.toLocaleString('th-TH') + ' อัตรา</b> · ' : ''}รับสมัคร ${fmtYmd(j.opens)} – ${fmtYmd(j.closes)}</p>
     <p class="job-tags">${JOB_KIND[j.kind] ? `<span class="pill job-kind">${JOB_KIND[j.kind]}</span>` : ''}${JOB_EXAM[j.exam_a] ? `<span class="pill">${JOB_EXAM[j.exam_a]}</span>` : ''}</p>
     ${j.kind_note ? `<p class="small">ประเภทการจ้าง: ${esc(j.kind_note)}</p>` : ''}
@@ -778,35 +787,55 @@ async function jobsView(tab) {
   FOLLOWS = follows;
   const t = todayTH(), all = error ? [] : data;
   const tabs = [['open', 'เปิดรับอยู่'], ['soon', 'กำลังจะเปิด'], ['closed', 'ปิดแล้ว']].concat(FOLLOWS ? [['follow', 'ที่ติดตาม']] : [], isAdmin() ? [['draft', 'ร่าง']] : []);
+  const orgs = [...new Set(all.map(jobOrg).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th'));
+  if (!orgs.includes(jobOrgSel)) jobOrgSel = '';
   const pass = (k) => JOB_FILTERS.find((f) => f[0] === k)[2];
-  const by = (k, f = jobFilter) => all.filter((j) => jobState(j, t).k === k && pass(f)(j));
+  const by = (k, f = jobFilter) => all.filter((j) => jobState(j, t).k === k && pass(f)(j) && jobMatch(j));
   // แท็บที่ติดตามรวมทุกสถานะและไม่ใช้ตัวกรอง: เปิดรับอยู่ กำลังจะเปิด แล้วจึงปิดแล้ว
   const rank = { open: 0, soon: 1, closed: 2, draft: 3 };
   const followed = () => all.filter((j) => FOLLOWS.has(j.id)).sort((a, b) => rank[jobState(a, t).k] - rank[jobState(b, t).k]);
   const count = (k) => (k === 'follow' ? followed() : by(k)).length;
+  const current = () => {
+    const list = by(jobTab);
+    if (jobTab === 'closed') return list.reverse();
+    return list.sort((a, b) => jobHas(b, 'วิศวกรรม') - jobHas(a, 'วิศวกรรม'));   // วุฒิวิศวกรรมขึ้นก่อน ที่เหลือเรียงตามวันปิดรับ
+  };
+  const cards = (js) => js.map((j) => jobCard(j, t)).join('');
+  const plain = () => jobFilter === 'all' && !jobQ && !jobOrgSel;
   // หมวดข้าราชการแสดงแม้ยังไม่มีประกาศ เพื่อให้รู้ว่าค้นแล้วไม่พบ
   const sections = (list) => list.length && JOB_CATS.map(([k, l]) => {
-    const js = list.filter((j) => jobCat(j) === k);
-    if (!js.length && !(jobFilter === 'all' && jobTab === 'open' && ['ocsc', 'either', 'own'].includes(k))) return '';
-    return `<details class="job-cat" data-jc="${k}"${jobShut.has(k) ? '' : ' open'}><summary><h2>${l}</h2><span class="pill">${js.length}</span></summary>${js.map((j) => jobCard(j, t)).join('') || '<p class="muted small">ยังไม่มีประกาศที่เปิดรับในหมวดนี้</p>'}</details>`;
+    const js = list.filter((j) => jobCat(j) === k), rest = js.length - JOB_PAGE;
+    if (!js.length && !(plain() && jobTab === 'open' && ['ocsc', 'either', 'own'].includes(k))) return '';
+    return `<details class="job-cat" data-jc="${k}"${jobShut.has(k) ? '' : ' open'}><summary><h2>${l}</h2><span class="pill">${js.length}</span></summary>${cards(js.slice(0, JOB_PAGE)) || '<p class="muted small">ยังไม่มีประกาศที่เปิดรับในหมวดนี้</p>'}${rest > 0 ? `<button class="btn job-more" data-jm="${k}">แสดงอีก ${rest} ประกาศ</button>` : ''}</details>`;
   }).join('');
+  // ช่องค้นหาอยู่นอกส่วนที่วาดใหม่ พิมพ์ต่อได้โดยไม่หลุดจากช่อง
+  $('#app').innerHTML = `<h1>งานราชการที่เปิดรับสมัคร</h1>
+    <p class="muted small">แยกหมวดตามการใช้ผล ก.พ. และประเภทการจ้าง ในแต่ละหมวดงานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
+    ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
+    <div class="job-find"><label class="fld">ค้นหา<input id="jobq" type="search" enterkeyhint="search" placeholder="หน่วยงาน ตำแหน่ง วุฒิ หรือจังหวัด" value="${esc(jobQ)}"></label>
+      <label class="fld">สังกัด<select id="joborg"><option value="">ทุกสังกัด</option>${orgs.map((o) => `<option ${o === jobOrgSel ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label></div>
+    <div id="jobbox"></div>`;
+  const box = $('#jobbox');
   const draw = () => {
     if (!tabs.some(([k]) => k === jobTab)) jobTab = 'open';
-    const mine = jobTab === 'follow', list = mine ? followed() : by(jobTab);
-    if (jobTab === 'closed') list.reverse();
-    else if (!mine) list.sort((a, b) => jobHas(b, 'วิศวกรรม') - jobHas(a, 'วิศวกรรม'));   // วุฒิวิศวกรรมขึ้นก่อน ที่เหลือเรียงตามวันปิดรับ
-    $('#app').innerHTML = `<h1>งานราชการที่เปิดรับสมัคร</h1>
-      <p class="muted small">แยกหมวดตามการใช้ผล ก.พ. และประเภทการจ้าง ในแต่ละหมวดงานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
-      ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
-      <div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${count(k)})</button>`).join('')}</div>
+    const mine = jobTab === 'follow';
+    $('.job-find').hidden = mine;
+    box.innerHTML = `<div class="row" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${k === jobTab ? 'pri' : ''}" data-jt="${k}" aria-pressed="${k === jobTab}">${l} (${count(k)})</button>`).join('')}</div>
       ${mine ? '' : `<div class="chips" style="margin-bottom:12px" role="group" aria-label="กรองประกาศ">${JOB_FILTERS.map(([k, l]) => `<button class="btn ${k === jobFilter ? 'pri' : ''}" data-jf="${k}" aria-pressed="${k === jobFilter}">${l} (${by(jobTab, k).length})</button>`).join('')}</div>`}
-      ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : mine ? list.map((j) => jobCard(j, t)).join('') || '<div class="card empty">ยังไม่ได้ติดตามประกาศใด กดปุ่มติดตามที่ประกาศที่อยากสอบ แล้ววันปิดรับจะขึ้นในหน้าแรก</div>' : sections(list) || '<div class="card empty">ยังไม่มีประกาศในกลุ่มนี้</div>'}`;
-    document.querySelectorAll('[data-jt]').forEach((b) => (b.onclick = () => { jobTab = b.dataset.jt; draw(); }));
-    document.querySelectorAll('[data-jc]').forEach((d) => (d.ontoggle = () => jobShut[d.open ? 'delete' : 'add'](d.dataset.jc)));
-    document.querySelectorAll('[data-jf]').forEach((b) => (b.onclick = () => { jobFilter = b.dataset.jf; draw(); }));
-    // เปลี่ยนเฉพาะปุ่มและตัวเลข ไม่วาดหน้าใหม่ รายละเอียดที่เปิดอ่านอยู่จะไม่ถูกพับ
-    document.querySelectorAll('[data-fo]').forEach((b) => (b.onclick = async () => {
-      const id = +b.dataset.fo;
+      ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : mine ? cards(followed()) || '<div class="card empty">ยังไม่ได้ติดตามประกาศใด กดปุ่มติดตามที่ประกาศที่อยากสอบ แล้ววันปิดรับจะขึ้นในหน้าแรก</div>' : sections(current()) || `<div class="card empty">${plain() ? 'ยังไม่มีประกาศในกลุ่มนี้' : 'ไม่พบประกาศที่ตรงกับการค้นหา ลองลดคำหรือเลือกทุกสังกัด'}</div>`}`;
+  };
+  box.addEventListener('toggle', (e) => { const k = e.target.dataset.jc; if (k) jobShut[e.target.open ? 'delete' : 'add'](k); }, true);   // toggle ไม่ bubble จึงรับแบบ capture
+  box.onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.jt) { jobTab = d.jt; draw(); }
+    else if (d.jf) { jobFilter = d.jf; draw(); }
+    else if (d.jm) b.outerHTML = cards(current().filter((j) => jobCat(j) === d.jm).slice(JOB_PAGE));
+    else if (d.job) jobModal(all.find((j) => j.id === +d.job));
+    else if (d.fo) {
+      // เปลี่ยนเฉพาะปุ่มและตัวเลข ไม่วาดหน้าใหม่ รายละเอียดที่เปิดอ่านอยู่จะไม่ถูกพับ
+      const id = +d.fo;
       b.disabled = true;
       const ok = await toggleFollow(id);
       b.disabled = false;
@@ -814,10 +843,11 @@ async function jobsView(tab) {
       b.setAttribute('aria-pressed', FOLLOWS.has(id));
       const tb = $('[data-jt=follow]');
       if (tb) tb.textContent = `ที่ติดตาม (${count('follow')})`;
-    }));
-    document.querySelectorAll('[data-job]').forEach((b) => (b.onclick = () => jobModal(all.find((j) => j.id === +b.dataset.job))));
-    if ($('#jobadd')) $('#jobadd').onclick = () => jobModal(null);
+    }
   };
+  $('#jobq').oninput = (e) => { jobQ = e.target.value.trim(); draw(); };
+  $('#joborg').onchange = (e) => { jobOrgSel = e.target.value; draw(); };
+  if ($('#jobadd')) $('#jobadd').onclick = () => jobModal(null);
   draw();
 }
 function jobModal(j) {
@@ -827,7 +857,7 @@ function jobModal(j) {
     <label class="fld">ตำแหน่ง (บรรทัดละ 1 ตำแหน่ง)<textarea name="positions" required minlength="2" maxlength="2000" rows="4" placeholder="นิติกรปฏิบัติการ 3 อัตรา (ป.ตรี นิติศาสตร์)">${val('positions')}</textarea></label>
     <label class="fld">คุณสมบัติแต่ละตำแหน่ง (บรรทัดละ 1 ตำแหน่ง คั่นด้วย | ตามลำดับ ตำแหน่ง อัตรา คุณสมบัติ เงินเดือน กลุ่ม)<textarea name="details" maxlength="12000" rows="6" placeholder="วิศวกรโยธาปฏิบัติการ | 1 | ป.ตรี วิศวกรรมโยธา และมีใบอนุญาต | 18,150–19,970 | วิศวกรรม">${val('details')}</textarea></label>
     <p class="small muted">กลุ่มใส่ได้ 3 แบบ คือ วิศวกรรม, สายช่าง หรือ ทุกสาขา (ป.ตรี ทุกสาขา) เว้นว่างได้</p>
-    <label class="fld">เงื่อนไขการสมัคร (บรรทัดละ 1 ข้อ)<textarea name="notes" maxlength="4000" rows="4">${val('notes')}</textarea></label>
+    <label class="fld">เงื่อนไขการสมัคร (บรรทัดละ 1 ข้อ บรรทัดแรกระบุ สังกัด: ชื่อกระทรวง)<textarea name="notes" maxlength="4000" rows="4">${val('notes')}</textarea></label>
     <label class="fld">ภาค ก.<select name="exam_a" style="width:100%;margin-top:4px">${opts(JOB_EXAM, v.exam_a)}</select></label>
     <label class="fld">ประเภทการจ้าง<select name="kind" style="width:100%;margin-top:4px">${opts(JOB_KIND, v.kind)}</select></label>
     <label class="fld">รายละเอียดประเภทการจ้าง<input name="kind_note" maxlength="120" placeholder="พนักงานราชการทั่วไป สัญญาจ้างถึง 30 ก.ย. 2571" value="${val('kind_note')}"></label>
