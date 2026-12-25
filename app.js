@@ -63,6 +63,11 @@ let S = defaults();
 let timerId = null;
 const CH = { open: false, busy: false, msgs: [], inbox: [], with: null, unread: 0, sub: null };   // กล่องข้อความ สมาชิก <-> แอดมิน
 const CFG = window.EXB_CONFIG || {};
+/* ลิงก์จากอีเมลของ Supabase พาค่ามาใน hash ต้องอ่านก่อน createClient เพราะไลบรารีจะล้าง hash ทิ้ง */
+const LINK = new URLSearchParams(location.hash.slice(1));
+const FROM_RECOVERY = LINK.get('type') === 'recovery' && LINK.has('access_token');
+const LINK_ERROR = LINK.has('error_code') || LINK.has('error');
+let settingPass = false;                                      // กำลังบันทึกรหัสใหม่ ไม่ให้ event เปลี่ยนหน้ากลางทาง
 const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
 
 function load() {
@@ -96,8 +101,11 @@ let routed = false;
 async function boot() {
   if (!sb) { $('#app').innerHTML = '<div class="card empty">ยังไม่ได้ตั้งค่าการเชื่อมต่อหลังบ้าน (config.js)</div>'; return; }
   const { data } = await sb.auth.getSession();
+  if (FROM_RECOVERY && data.session) location.replace('#newpass');
+  else if (LINK_ERROR || FROM_RECOVERY) location.replace('#forgot/expired');
   await enter(data.session);
   sb.auth.onAuthStateChange((ev, session) => {
+    if (settingPass) return;
     if (ev === 'PASSWORD_RECOVERY') { location.hash = 'newpass'; return; }
     if (ev === 'SIGNED_IN' && (!ME || ME.id !== session.user.id)) enter(session);
     if (ev === 'SIGNED_OUT') enter(null);
@@ -202,13 +210,13 @@ function route() {
   $('#topright').innerHTML = '';
   const h = location.hash.slice(1) || 'home';
   const [name, arg, arg2] = h.split('/');
-  if (name === 'newpass') { renderNav('newpass'); return newPassView(); }
+  if (name === 'newpass' || name === 'reset') { renderNav('newpass'); return newPassView(name === 'reset' ? arg : null); }
   renderAnnounce();
   if (!ME) {
     renderNav(name);
-    const pub = { trial: trialView, quiz, result, review, contact: contactView };
+    const pub = { trial: trialView, quiz, result, review, contact: contactView, forgot: forgotView };
     if (!pub[name]) return authView(name === 'register' ? 'register' : 'login');
-    if (name !== 'contact' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
+    if (name !== 'contact' && name !== 'forgot' && !TRIAL) { $('#app').innerHTML = '<p class="loading">กำลังโหลดข้อสอบทดลอง…</p>'; return loadTrial().then(() => { if (!ME) { pub[name](arg, arg2); window.scrollTo(0, 0); } }); }
     pub[name](arg, arg2); window.scrollTo(0, 0); return;
   }
   if ((name === 'admin' || name === 'files' || name === 't41216') && !isAdmin()) return go('home');
@@ -393,6 +401,7 @@ const FAQ = [
   ['ใช้มือถือกับคอมสลับกันได้ไหม', 'เข้าบัญชีเดียวกันได้ทุกเครื่อง ส่วนคะแนนและประวัติเก็บแยกในแต่ละเครื่อง ย้ายได้ด้วยปุ่มสำรองและนำเข้าข้อมูลในหน้าประวัติ'],
   ['ติดตั้งเป็นแอปได้ไหม', 'ได้ เปิดเว็บใน Safari หรือ Chrome แล้วเลือก "เพิ่มไปยังหน้าจอโฮม" จะได้ไอคอนเหมือนแอป'],
   ['สิทธิ์หมดอายุ หรืออยากเปิดวิชาเพิ่ม ทำอย่างไร', `ติดต่อแอดมินทาง LINE ID ${CONTACT.line} แจ้งชื่อ อีเมลที่สมัคร และวิชาที่ต้องการ`],
+  ['ลืมรหัสผ่าน ทำอย่างไร', `กด "ลืมรหัสผ่าน?" ที่หน้าเข้าสู่ระบบเพื่อรับลิงก์ทางอีเมล ถ้าไม่ได้รับอีเมล แจ้งชื่อและเบอร์โทรที่สมัครกับแอดมินทาง LINE ID ${CONTACT.line} เพื่อขอลิงก์ตั้งรหัสใหม่`],
   ['เจอข้อสอบหรือเฉลยที่น่าจะผิด แจ้งได้ที่ไหน', 'แจ้งแอดมินทาง LINE พร้อมบอกชื่อชีทและเลขข้อ จะตรวจกับตัวบทและแก้ให้'],
 ];
 function faqBlock(n) {
@@ -1173,7 +1182,7 @@ function authView(mode) {
         <p id="msg" class="small"></p>
         <button class="btn acc block" type="submit">${mode === 'register' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</button>
       </form>
-      ${mode === 'login' ? '<p class="small" style="text-align:center"><a href="#" id="forgot">ลืมรหัสผ่าน</a></p>' : '<p class="small muted">สมัครแล้วรอแอดมินอนุมัติก่อนจึงจะเปิดเนื้อหาได้</p>'}
+      ${mode === 'login' ? '<p class="small" style="text-align:center"><a href="#forgot" id="forgot">ลืมรหัสผ่าน?</a></p>' : '<p class="small muted">สมัครแล้วรอแอดมินอนุมัติก่อนจึงจะเปิดเนื้อหาได้</p>'}
     </div>
       </div>
       <div class="col">
@@ -1215,13 +1224,32 @@ function authView(mode) {
     } catch (err) { msg(thaiErr(err), true); }
     btn.disabled = false;
   };
-  const fg = $('#forgot');
-  if (fg) fg.onclick = async (e) => {
+  $('#forgot') && ($('#forgot').onclick = () => { forgotEmail = $('#f').email.value.trim(); });
+}
+let forgotEmail = '';
+function forgotView(why) {
+  $('#app').innerHTML = `${backbar('ลืมรหัสผ่าน', 'login')}
+    ${why === 'expired' ? '<div class="card"><b class="fail">ลิงก์นี้หมดอายุหรือถูกใช้ไปแล้ว</b><div class="small muted">ขอลิงก์ใหม่ได้จากวิธีด้านล่าง</div></div>' : ''}
+    <div class="card"><b>วิธีที่ 1: รับลิงก์ทางอีเมล</b>
+      <form id="f"><label class="fld">อีเมลที่ใช้สมัคร<input name="email" type="email" required autocomplete="email" value="${esc(forgotEmail)}"></label>
+      <p id="msg" class="small" role="status"></p><button class="btn acc block" type="submit">ส่งลิงก์ตั้งรหัสผ่านใหม่</button></form></div>
+    <div class="card"><b>วิธีที่ 2: ขอลิงก์จากแอดมินทาง LINE</b>
+      <p class="small muted">ใช้เมื่อไม่ได้รับอีเมล หรือจำอีเมลที่สมัครไม่ได้ แจ้งชื่อ-นามสกุล และเบอร์โทรที่ใช้สมัคร แอดมินจะส่งลิงก์ตั้งรหัสใหม่ให้ (LINE ID ${esc(CONTACT.line)})</p>
+      <div class="row">${lineBtn()}</div></div>`;
+  $('#f').onsubmit = async (e) => {
     e.preventDefault();
-    const email = $('#f').email.value.trim();
-    if (!email) return msg('กรอกอีเมลก่อน แล้วกดลืมรหัสผ่านอีกครั้ง', true);
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-    msg(error ? thaiErr(error) : 'ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว', !!error);
+    const btn = e.target.querySelector('button'), msg = $('#msg');
+    btn.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail(e.target.email.value.trim(), { redirectTo: location.origin + location.pathname });
+    msg.className = 'small ' + (error ? 'fail' : 'pass');
+    msg.textContent = error ? thaiErr(error) : 'ถ้าอีเมลนี้เป็นสมาชิก จะได้รับลิงก์ภายในไม่กี่นาที ถ้าไม่เจอให้ดูในโฟลเดอร์จดหมายขยะ (Spam)';
+    if (error) { btn.disabled = false; return; }
+    let n = 60;                                               // Supabase ให้ขอซ้ำได้ทุก 60 วินาที
+    const t = setInterval(() => {
+      if (!btn.isConnected) return clearInterval(t);
+      if (--n > 0) { btn.textContent = `ส่งอีกครั้งได้ใน ${n} วินาที`; return; }
+      clearInterval(t); btn.disabled = false; btn.textContent = 'ส่งลิงก์อีกครั้ง';
+    }, 1000);
   };
 }
 function thaiErr(e) {
@@ -1230,18 +1258,47 @@ function thaiErr(e) {
   if (/already registered/i.test(m)) return 'อีเมลนี้สมัครไว้แล้ว ลองเข้าสู่ระบบ';
   if (/Email not confirmed/i.test(m)) return 'ยังไม่ได้ยืนยันอีเมล กรุณากดลิงก์ในอีเมลก่อน';
   if (/Password should be/i.test(m)) return 'รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร';
+  if (/different from the old/i.test(m)) return 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิม';
+  if (/not authorized/i.test(m)) return 'ระบบส่งอีเมลไปที่อยู่นี้ไม่ได้ กรุณาขอลิงก์จากแอดมินทาง LINE ด้านล่าง';
+  if (/only request this after/i.test(m)) return 'เพิ่งส่งลิงก์ไปแล้ว รอสักครู่แล้วลองใหม่';
   if (/rate limit/i.test(m)) return 'ส่งคำขอถี่เกินไป รอสักครู่แล้วลองใหม่';
   return m;
 }
-function newPassView() {
-  $('#app').innerHTML = `<h1>ตั้งรหัสผ่านใหม่</h1><div class="card"><form id="f">
-    <label class="fld">รหัสผ่านใหม่<input name="p" type="password" minlength="6" required autocomplete="new-password"></label>
-    <p id="msg" class="small"></p><button class="btn acc block">บันทึก</button></form></div>`;
-  $('#f').onsubmit = async (e) => {
+/* token = ลิงก์ที่แอดมินออกให้ (#reset/<token>) ใช้ token ตอนกดบันทึกเท่านั้น แค่เปิดดูลิงก์จึงไม่ทำให้ลิงก์เสีย */
+function newPassView(token) {
+  if (!token && !ME) return go('forgot/expired');
+  $('#app').innerHTML = `<h1>ตั้งรหัสผ่านใหม่</h1><div class="card">
+    ${token ? '' : `<p class="small muted" style="margin-top:0">บัญชี ${esc(ME.email)}</p>`}<form id="f">
+    <label class="fld">รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)<input name="p" type="password" minlength="6" required autocomplete="new-password"></label>
+    <label class="fld">พิมพ์รหัสผ่านใหม่อีกครั้ง<input name="p2" type="password" minlength="6" required autocomplete="new-password"></label>
+    <label class="opt"><input type="checkbox" id="showp"><span>แสดงรหัสผ่าน</span></label>
+    <p id="msg" class="small" role="status"></p><button class="btn acc block">บันทึกรหัสผ่านใหม่</button></form></div>`;
+  const f = $('#f'), btn = f.querySelector('button');
+  const say = (t, bad) => { $('#msg').textContent = t; $('#msg').className = 'small ' + (bad ? 'fail' : 'pass'); };
+  $('#showp').onchange = (e) => { f.p.type = f.p2.type = e.target.checked ? 'text' : 'password'; };
+  let verified = !token;
+  f.onsubmit = async (e) => {
     e.preventDefault();
-    const { error } = await sb.auth.updateUser({ password: e.target.p.value });
-    $('#msg').textContent = error ? thaiErr(error) : 'เปลี่ยนรหัสผ่านแล้ว';
-    if (!error) setTimeout(() => (location.hash = 'home'), 800);
+    if (f.p.value !== f.p2.value) return say('รหัสผ่านสองช่องไม่ตรงกัน', true);
+    btn.disabled = true; settingPass = true;
+    try {
+      if (!verified) {
+        const { error } = await sb.auth.verifyOtp({ token_hash: token, type: 'recovery' });
+        if (error) {
+          if (/expired|invalid|not found/i.test(error.message)) say('ลิงก์นี้หมดอายุหรือถูกใช้ไปแล้ว กรุณาขอลิงก์ใหม่จากแอดมิน', true);
+          else say(thaiErr(error), true);
+          return;
+        }
+        verified = true;
+      }
+      const { error } = await sb.auth.updateUser({ password: f.p.value });
+      if (error) return say(thaiErr(error), true);
+      await sb.auth.signOut({ scope: 'others' });             // เครื่องอื่นที่ค้างล็อกอินอยู่ต้องใช้รหัสใหม่
+      say('เปลี่ยนรหัสผ่านแล้ว กำลังเข้าสู่ระบบ…');
+      const { data } = await sb.auth.getSession();
+      await enter(data.session);
+      location.replace('#home');
+    } catch (err) { say(thaiErr(err), true); } finally { settingPass = false; btn.disabled = false; }
   };
 }
 function accountView() {
@@ -1308,6 +1365,7 @@ function grantModal(x, sheets) {
   const group = (c) => `<details class="gc" data-c="${esc(c)}"><summary><span><b>${esc(courseName(c))}</b><small class="muted gn"></small></span><button type="button" class="btn ghost allc" data-c="${esc(c)}">เลือกทั้งวิชา</button></summary>
     ${sheets.filter((s) => s.course === c).map(row).join('')}
     ${c === 'exam-b' ? '<p class="small muted">PDF รวมเล่มของวิชานี้เปิดให้อัตโนมัติเมื่อเลือกครบชีท 1–7</p>' : ''}</details>`;
+  const canReset = x.u.id !== ME.id && !x.u.is_owner && (!x.u.is_admin || isOwner());   // กฎเดียวกับใน edge function
   openModal(`<h2 style="margin-top:0">${esc(x.u.full_name || x.u.email)} ${rolePill(x.u)}</h2>
     <p class="small muted" style="margin-top:-6px">${esc(x.u.email || '')}${x.u.phone ? ' · <a href="tel:' + esc(x.u.phone) + '">' + esc(x.u.phone) + '</a>' : ''}</p>
     ${adminOn(x.u) ? `<p class="small">บัญชีนี้มี${esc(adminText(x.u))} เปิดได้ทุกชุดอยู่แล้ว</p>` : x.u.is_admin ? `<p class="small fail">สิทธิ์แอดมินหมดอายุเมื่อ ${fmtDay(x.u.admin_until)}</p>` : ''}
@@ -1323,6 +1381,11 @@ function grantModal(x, sheets) {
     <p id="gmsg" class="small"></p>
     <div class="row end"><button class="btn ghost" id="mx">ปิด</button><button class="btn pri" id="save">บันทึกสิทธิ์</button></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+    ${canReset ? `<b>สมาชิกลืมรหัสผ่าน</b>
+    <div class="small muted">ตรวจก่อนว่าเป็นเจ้าของบัญชีจริง เช่น เทียบเบอร์โทรที่สมัคร แล้วสร้างลิงก์ส่งให้ทาง LINE ลิงก์ใช้ได้ครั้งเดียวและมีเวลาจำกัด</div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost" id="rlink">สร้างลิงก์ตั้งรหัสใหม่</button></div>
+    <div id="rout"></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">` : ''}
     <div class="row"><button class="btn ghost" id="revoke" style="color:var(--bad)">ปิดสิทธิ์ทั้งหมด</button></div>
     ${isOwner() && x.u.id !== ME.id && !x.u.is_owner ? `<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
     <b>${x.u.is_admin ? 'ตั้งค่าแอดมิน' : 'แต่งตั้งเป็นแอดมิน'}</b>
@@ -1353,6 +1416,7 @@ function grantModal(x, sheets) {
     all.forEach((c) => (c.checked = on)); count();
   }));
   $('#mx').onclick = closeModal;
+  if (canReset) $('#rlink').onclick = () => makeResetLink(x.u);
   const done = (err) => { if (err) { $('#gmsg').textContent = err.message; $('#gmsg').className = 'small fail'; return; } closeModal(); adminView(); };
   $('#save').onclick = async () => {
     const days = +$('#days').value, forever = $('#forever').checked;
@@ -1384,6 +1448,27 @@ function grantModal(x, sheets) {
   if ($('#unadmin')) $('#unadmin').onclick = async () => {
     if (!confirm('ถอนสิทธิ์แอดมินของคนนี้?')) return;
     const { error } = await sb.from('profiles').update({ is_admin: false, admin_until: null }).eq('id', x.u.id); done(error);
+  };
+}
+async function makeResetLink(u) {
+  const btn = $('#rlink'), out = $('#rout');
+  btn.disabled = true; out.innerHTML = '<p class="small muted">กำลังสร้างลิงก์…</p>';
+  const { data, error } = await sb.functions.invoke('admin-reset-link', { body: { user_id: u.id } });
+  if (!out.isConnected) return;
+  btn.disabled = false;
+  if (error || !data || !data.token) {
+    let m = 'สร้างลิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง';
+    try { m = (await error.context.json()).error || m; } catch (e) {}
+    out.innerHTML = `<p class="small fail">${esc(m)}</p>`; return;
+  }
+  const url = `${location.origin}${location.pathname}#reset/${data.token}`;
+  const text = `ลิงก์ตั้งรหัสผ่านใหม่ ห้องฝึกหมีน้อย\nบัญชี: ${data.email}\n${url}\nใช้ได้ครั้งเดียวและมีเวลาจำกัด ห้ามส่งต่อให้คนอื่น`;
+  out.innerHTML = `<textarea class="search" id="rtext" rows="5" readonly style="margin-top:8px;font-size:14px" aria-label="ข้อความพร้อมลิงก์">${esc(text)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="rcopy">${ic('copy', 18)}คัดลอกข้อความ</button></div>
+    <p class="small muted">วางส่งให้สมาชิกใน LINE ถ้าสร้างลิงก์ใหม่ ลิงก์เก่าจะใช้ไม่ได้</p>`;
+  $('#rcopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); $('#rcopy').textContent = 'คัดลอกแล้ว ✓'; }
+    catch (e) { $('#rtext').focus(); $('#rtext').select(); }
   };
 }
 async function adminContent() {
