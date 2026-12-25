@@ -546,6 +546,12 @@ a.topic{color:var(--ink);text-decoration:none}
 .job p{margin:4px 0}
 .job ul{margin:8px 0 12px;padding-left:20px}
 .job .job-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.job-cat{margin:20px 0}
+.job-cat>summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;margin-bottom:8px;border-bottom:2px solid var(--line);list-style:none}
+.job-cat>summary::-webkit-details-marker{display:none}
+.job-cat>summary::before{content:'›';flex:none;width:12px;font-size:20px;line-height:1;transition:transform .15s}
+.job-cat[open]>summary::before{transform:rotate(90deg)}
+.job-cat h2{flex:1;margin:0;font-size:18px;line-height:1.4}
 .job .job-kind{font-weight:700;border-color:currentColor}
 .job-d{margin:8px 0}
 .job-d summary{cursor:pointer;font-weight:600;padding:6px 0}
