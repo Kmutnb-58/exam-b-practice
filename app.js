@@ -522,7 +522,7 @@ async function bindSample() {
   const ks = KEYS.filter((k) => k in q.choices);
   const draw = (picked) => {
     $('#sq').innerHTML = `<div class="qtext" style="font-size:16.5px;margin:10px 0">${fmt(q.question)}</div>
-      <div class="choices two">${ks.map((k, j) => `<button class="choice ${picked ? (k === q.answer ? 'right' : k === picked ? 'wrong' : '') : ''}" data-k="${k}" ${picked ? 'disabled' : ''}><span class="k">${KEYS[j]}</span><span>${fmt(q.choices[k])}</span></button>`).join('')}</div>
+      <div class="choices two">${ks.map((k, j) => `<button class="choice ${picked ? (k === q.answer ? 'right' : k === picked ? 'wrong' : '') : ''}" data-k="${k}" ${picked ? 'disabled' : ''}><span class="k">${KEYS[j]}.</span><span>${fmt(q.choices[k])}</span></button>`).join('')}</div>
       ${picked ? explainHtml(q, ks, picked) : ''}`;
     if (!picked) document.querySelectorAll('#sq .choice').forEach((b) => (b.onclick = () => draw(b.dataset.k)));
   };
@@ -1154,6 +1154,7 @@ function quiz() {
   const picked = ss.answers[i];
   const locked = ss.instant && picked !== undefined;
   const correct = q.answer;
+  if (picked === undefined && (!ss.seen || ss.seen.i !== i)) ss.seen = { i, t: Date.now() };
   if (ss.deadline) startTimer();
   else if (!ss.instant) $('#topright').innerHTML = `<span class="timer">${fmtTime(Date.now() - ss.start)}</span>`;
 
@@ -1161,24 +1162,25 @@ function quiz() {
     let cls = '';
     if (locked) { if (orig === correct) cls = 'right'; else if (orig === picked) cls = 'wrong'; }
     else if (orig === picked) cls = 'sel';
-    return `<button class="choice ${cls}" data-c="${orig}" ${locked ? 'disabled' : ''}><span class="k">${KEYS[k]}</span><span>${fmt(q.choices[orig])}</span></button>`;
+    return `<button class="choice ${cls}" data-c="${orig}" ${locked ? 'disabled' : ''}><span class="k">${KEYS[k]}.</span><span>${fmt(q.choices[orig])}</span></button>`;
   }).join('');
 
   const answered = Object.keys(ss.answers).length;
   $('#app').innerHTML = `
-    <div class="qhead"><span>ข้อ ${i + 1} / ${ss.ids.length}</span><span class="pill">${esc(short(sheetOf(q.sheet)))}${q.topic ? ' · ' + esc(q.topic) : ''}</span></div>
+    <div class="qhead"><span class="qno">ข้อสอบ ${i + 1} / ${ss.ids.length}</span><span class="pill">${esc(short(sheetOf(q.sheet)))}${q.topic ? ' · ' + esc(q.topic) : ''}</span></div>
     <div class="bar" style="margin-bottom:14px"><i style="width:${pct(ss.instant ? i + (locked ? 1 : 0) : answered, ss.ids.length)}%;background:var(--pri-2)"></i></div>
     <div class="card">
       <div class="qtext">${fmt(q.question)}</div>
-      <div class="choices">${choiceHtml}</div>
-      ${locked ? explainHtml(q, perm, picked) : ''}
+      <div class="choices ${locked ? 'done' : ''}">${choiceHtml}</div>
     </div>
+    ${locked ? explainHtml(q, perm, picked, ss.used && ss.used[i]) : ''}
     <div class="row spread">
       ${ss.instant ? `<span class="small muted">${esc(ss.title)}</span>` : `<button class="btn ghost flagbtn ${ss.flags[i] ? 'on' : ''}" id="flag">⚑ ${ss.flags[i] ? 'ทำเครื่องหมายแล้ว' : 'ทำเครื่องหมายไว้ทวน'}</button>`}
       ${ss.instant ? `<button class="btn ghost" id="quit">จบชุดนี้</button>` : `<button class="btn ghost" id="grid">☷ ข้อทั้งหมด</button>`}
     </div>
     <nav class="navbar"><div class="in">
       <button class="btn" id="prev" ${i === 0 ? 'disabled' : ''}>‹ ก่อนหน้า</button>
+      <span class="prog">${pct(ss.instant ? i + (locked ? 1 : 0) : answered, ss.ids.length)}%</span>
       ${i < ss.ids.length - 1
         ? `<button class="btn pri" id="next" ${ss.instant && !locked ? 'disabled' : ''}>ถัดไป ›</button>`
         : `<button class="btn acc" id="finish" ${ss.instant && !locked ? 'disabled' : ''}>${ss.instant ? 'ดูสรุป' : 'ส่งคำตอบ'}</button>`}
@@ -1191,11 +1193,13 @@ function quiz() {
   if ($('#flag')) $('#flag').onclick = () => { ss.flags[i] = !ss.flags[i]; if (!ss.flags[i]) delete ss.flags[i]; save(); quiz(); };
   if ($('#grid')) $('#grid').onclick = gridModal;
   if ($('#quit')) $('#quit').onclick = finish;
+  fillLaw();
 }
 
 function choose(orig) {
   const ss = S.session, i = ss.cur;
   ss.answers[i] = orig;
+  if (ss.seen && ss.seen.i === i) (ss.used = ss.used || {})[i] = Math.round((Date.now() - ss.seen.t) / 1000);
   if (ss.instant) {
     const id = ss.ids[i];
     record(id, orig === Q[id].answer, ss.mode);
@@ -1222,13 +1226,143 @@ function remap(text, perm) {
   const disp = {}; perm.forEach((orig, k) => (disp[orig] = KEYS[k]));
   return fmt(text).replace(/(^|[\s·(\/,])([กขคงจ])\.(?=[\s,)]|$)/g, (m, pre, L) => pre + disp[L] + '.');
 }
-function explainHtml(q, perm, picked) {
+/* ---------- ตัวบทในเฉลย ----------
+   หาตัวบทของมาตรา/ข้อที่ q.reference อ้าง จากเนื้อหาอ่านของชีทเดียวกัน (หรือไฟล์ใน LAW_FILES)
+   เลขมาตราซ้ำข้ามกฎหมายได้ จึงเลือกอันที่ข้อความใกล้กับข้อสอบที่สุด และไม่แสดงถ้าไม่ใกล้พอ */
+const LAW_FILES = { 5: 'law/adm.json' };
+const LAW_MIN = 0.12, LAW_MAX = 3;
+const arabic = (t) => t.replace(/[๐-๙]/g, (c) => '๐๑๒๓๔๕๖๗๘๙'.indexOf(c));
+const LAW_SUF = 'ทวิ|ตรี|จัตวา|เบญจ|ฉ|สัตต|อัฏฐ|นว';
+const LAW_HEAD = new RegExp('^(มาตรา|ข้อ)\\s*(\\d+(?:/\\d+)?(?:\\s(?:' + LAW_SUF + ')(?=\\s))?)(?=\\s|$)');
+const lawCache = {};
+const lawOrd = (no) => { const [a, b] = no.split('/'); return parseInt(a) + (parseInt(b) || 0) / 1000; };
+/* เลขมาตราที่กระโดดข้าม โดยยังมีมาตราที่อยู่ระหว่างกลางตามมาทีหลัง = เป็นแค่การอ้างถึง */
+function skips(p, from, to) {
+  for (let n = p.nextElementSibling; n; n = n.nextElementSibling) {
+    const m = arabic(n.textContent.replace(/\s+/g, ' ').trim()).match(LAW_HEAD);
+    if (m && m[1] === 'มาตรา' && lawOrd(m[2]) > lawOrd(from) && lawOrd(m[2]) < lawOrd(to)) return true;
+  }
+  return false;
+}
+const boldHead = (p) => { const b = p.firstElementChild; return !!b && b.matches('b') && p.textContent.trim().startsWith(b.textContent.trim()) && LAW_HEAD.test(arabic(b.textContent.trim())); };
+function lawParse(data, title) {
+  const out = [];
+  for (const sec of data.sections || []) {
+    const doc = new DOMParser().parseFromString([].concat(sec.html).join(''), 'text/html');
+    let cur = null, parent = null, name = '', bold = false;
+    for (const p of doc.querySelectorAll('p')) {
+      const t = p.textContent.replace(/\s+/g, ' ').trim();
+      if (p.parentNode !== parent) {
+        /* ตัวบทที่ถูกตัดข้ามหน้าอยู่คนละกล่อง แต่กล่องติดกันและสีเดียวกัน */
+        const box = p.parentNode, prev = box.previousElementSibling;
+        const cont = cur && prev && prev === parent && box.matches('.box') && box.className === prev.className
+          && box.getAttribute('style') === prev.getAttribute('style') && !p.matches('.note') && !p.querySelector('b');
+        if (!cont) { cur = null; name = ''; }
+        parent = box;
+        bold = [...box.children].some(boldHead);
+      }
+      if (p.classList.contains('note')) { cur = null; name = (t.match(/(?:พ\.ร\.[บฎก]\.|ประมวล|รัฐธรรมนูญ|ระเบียบ)[^(]*/) || [''])[0].trim(); continue; }
+      const m = arabic(t).match(LAW_HEAD);
+      const rest = m ? t.slice(m[0].length).trim() : '';
+      /* บรรทัดที่ตัดคำแล้วขึ้นต้นด้วย "มาตรา ๕๓ วรรคหนึ่ง…" เป็นเนื้อความต่อ ไม่ใช่มาตราใหม่ */
+      const wrapped = m && cur && cur.kind === m[1] && (cur.no === m[2] ? /^วรรค/.test(rest)
+        : !boldHead(p) && (bold || (m[1] === 'มาตรา' && (lawOrd(m[2]) < lawOrd(cur.no) || skips(p, cur.no, m[2]) || /^(วรรค|กำหนด|และ|หรือ|มาตรา|\(\d)/.test(rest)))));
+      if (m && !wrapped) out.push((cur = { kind: m[1], no: m[2], name: name || title, text: [rest] }));
+      else if (cur && t) cur.text.push(t);
+    }
+  }
+  return out;
+}
+function loadLaw(sheet) {
+  if (lawCache[sheet]) return lawCache[sheet];
+  const s = sheetOf(sheet);
+  const job = LAW_FILES[sheet]
+    ? fetch(LAW_FILES[sheet]).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => d.items.map((x) => {
+      const m = arabic(x.text[0]).match(LAW_HEAD);
+      return { kind: m[1], no: m[2], name: d.name, text: [x.text[0].slice(m[0].length).trim(), ...x.text.slice(1)] };
+    }))
+    : loadSheet(sheet).then((d) => lawParse(d, s ? s.title : ''));
+  lawCache[sheet] = job;
+  job.catch(() => delete lawCache[sheet]);
+  return job;
+}
+/* "ม.13–15, ข้อ 11 (4)" -> [{kind, no, subs}] */
+function lawRefs(ref) {
+  const out = []; let kind = '';
+  const re = new RegExp('(ม\\.|มาตรา|ข้อ)\\s*(?=\\d)|\\((\\d+)\\)|(\\d+(?:/\\d+)?(?:\\s(?:' + LAW_SUF + ')(?=[\\s,]|$))?)(?:\\s*[–-]\\s*(\\d+))?|([^\\s,/()–-]+)', 'g');
+  for (const m of arabic(ref || '').matchAll(re)) {
+    if (m[1]) kind = m[1] === 'ข้อ' ? 'ข้อ' : 'มาตรา';
+    else if (m[2]) { if (kind && out.length) out[out.length - 1].subs.push(m[2]); }
+    else if (m[3]) {
+      if (!kind) continue;
+      const same = out.findIndex((x) => x.kind === kind && x.no === m[3]);
+      if (same >= 0) { out.push(...out.splice(same, 1)); continue; }
+      out.push({ kind, no: m[3], subs: [] });
+      for (let n = +m[3] + 1; m[4] && n <= +m[4] && n < +m[3] + LAW_MAX; n++) out.push({ kind, no: String(n), subs: [] });
+    } else kind = '';
+  }
+  return out;
+}
+const grams = (t) => { t = arabic(t).replace(/[\s"“”().,]/g, ''); const s = new Set(); for (let i = 0; i + 4 <= t.length; i++) s.add(t.slice(i, i + 4)); return s; };
+const lawType = (t) => (String(t).match(/ข้อกำหนด|ประมวล|ระเบียบ|รัฐธรรมนูญ|พ\.ร\.[บฎก]\./) || [''])[0];
+function lawFor(q, entries) {
+  /* อ้างฉบับแก้ไข: เลขข้อเป็นของฉบับแก้ไข ไม่ใช่ของฉบับหลักในชีท */
+  if (/ฉบับที่/.test(q.reference || '')) return [];
+  const type = lawType((q.reference || '').split(/ม\.|มาตรา|ข้อ\s*\d/)[0]);
+  const want = grams([q.question, q.choices[q.answer], q.explanation].join(' '));
+  const near = (e) => { const g = grams(e.text.join(' ')); let n = 0; want.forEach((x) => { if (g.has(x)) n++; }); return n / (Math.min(want.size, g.size) || 1); };
+  const out = [];
+  for (const r of lawRefs(q.reference)) {
+    const best = entries.filter((e) => e.kind === r.kind && e.no === r.no
+      && (!type || !lawType(e.name) || lawType(e.name).slice(0, 5) === type.slice(0, 5))
+      && r.subs.every((n) => arabic(e.text.join(' ')).includes('(' + n + ')'))).map((e) => ({ e, v: near(e) })).sort((a, b) => b.v - a.v)[0];
+    if (!best || best.v < LAW_MIN || out.some((x) => x.e === best.e)) continue;
+    const pick = best.e.text.filter((t, i) => i === 0 || r.subs.some((n) => arabic(t).startsWith('(' + n + ')')));
+    out.push({ e: best.e, text: r.subs.length && pick.length > 1 ? pick : best.e.text });
+  }
+  return out.slice(0, LAW_MAX);
+}
+const lawHtml = (list) => list.map(({ e, text }) => `<div class="lawq"><b>${esc(e.kind)} ${esc(e.no)}</b> <span class="muted">${esc(e.name)}</span>${text.map((t) => `<p>${esc(t)}</p>`).join('')}</div>`).join('');
+/* เติมตัวบทหลังวาดหน้าเสร็จ ถ้าโหลดไม่ได้ เฉลยเดิมยังอ่านได้ครบ */
+function fillLaw() {
+  document.querySelectorAll('.lawslot[data-q]').forEach((el) => {
+    const q = Q[el.dataset.q]; delete el.dataset.q;
+    if (!q) return;
+    loadLaw(q.sheet).then((entries) => {
+      const list = lawFor(q, entries);
+      if (!list.length) return;
+      el.innerHTML = lawHtml(list);
+      if (el.scrollHeight > 260) {
+        el.classList.add('clip');
+        el.insertAdjacentHTML('afterend', '<button type="button" class="lawmore">อ่านตัวบทเต็ม</button>');
+        el.nextElementSibling.onclick = (ev) => { el.classList.remove('clip'); ev.target.remove(); };
+      }
+    }).catch(() => {});
+  });
+}
+/* แยกคำอธิบายรายตัวเลือก (ก. … ข. …) เป็นบรรทัด */
+function explainLines(q) {
+  const t = q.explanation || '';
+  const named = /(^|[\s"(])[กขคงจ]\.(\s|$)/.test(q.question);
+  const re = /\s(?=[กขคงจ]\.\s(?!\s*(?:[กขคงจ]\.|และ|หรือ|กับ|ถึง)))/g;
+  const parts = [];
+  let from = 0;
+  if (!named) for (const m of t.matchAll(re)) {
+    if (/(?:[กขคงจ]\.|และ|หรือ|กับ|ข้อ|คือ|ตัวเลือก|นาย|นาง|ให้|ของ|ที่|ว่า|ทั้ง|ส่วน)$/.test(t.slice(from, m.index))) continue;
+    parts.push(t.slice(from, m.index)); from = m.index + 1;
+  }
+  parts.push(t.slice(from));
+  return parts.map((x) => x.replace(/\s*·\s*$/, '').trim()).filter(Boolean);
+}
+function explainHtml(q, perm, picked, secs) {
   const ok = picked === q.answer;
   const letter = KEYS[perm.indexOf(q.answer)];
-  return `<div class="explain">${picked === undefined ? '<b class="bad">ไม่ได้ตอบ</b>' : ok ? '<b class="ok">✓ ถูกต้อง</b>' : '<b class="bad">✗ ยังไม่ถูก</b>'}
-    · ตอบ <b>${letter}. ${fmt(q.choices[q.answer])}</b>
-    ${q.explanation ? `<div>${remap(q.explanation, perm)}</div>` : ''}
-    ${q.reference ? `<div class="ref">อ้างอิง: ${esc(q.reference)}</div>` : ''}</div>`;
+  const lines = explainLines(q);
+  return `<details class="explain" open><summary><span class="ttl">💡 แนวคิด &amp; เฉลย</span>${secs === undefined ? '' : `<span class="pill">${secs < 60 ? secs + ' วิ' : fmtTime(secs * 1000)}</span>`}${picked === undefined ? '<b class="bad">ไม่ได้ตอบ</b>' : ok ? '<b class="ok">✓ ถูกต้อง</b>' : '<b class="bad">✗ ยังไม่ถูก</b>'}</summary>
+    <div class="lawslot" data-q="${esc(q.id)}"></div>
+    ${lines.length ? `<div class="xh">อธิบายเพิ่มเติม :</div>${lines.map((l) => `<p class="xl">${remap(l, perm)}</p>`).join('')}` : ''}
+    <p class="xa">ตอบ : <b>${letter}. ${fmt(q.choices[q.answer])}</b></p>
+    ${q.reference ? `<div class="ref">อ้างอิง: ${esc(q.reference)}</div>` : ''}</details>`;
 }
 
 function gridModal() {
@@ -1321,10 +1455,11 @@ function review(filter) {
       const perm = ss.order[r.id];
       return `<div class="card"><div class="qhead"><span>ข้อ ${r.k + 1}</span><span class="pill">${esc(short(sheetOf(r.q.sheet)))}${r.q.topic ? ' · ' + esc(r.q.topic) : ''}</span></div>
         <div class="qtext" style="font-size:16px">${fmt(r.q.question)}</div>
-        <div class="choices">${perm.map((orig, j) => `<div class="choice ${orig === r.q.answer ? 'right' : orig === r.a ? 'wrong' : ''}"><span class="k">${KEYS[j]}</span><span>${fmt(r.q.choices[orig])}</span></div>`).join('')}</div>
+        <div class="choices">${perm.map((orig, j) => `<div class="choice ${orig === r.q.answer ? 'right' : orig === r.a ? 'wrong' : ''}"><span class="k">${KEYS[j]}.</span><span>${fmt(r.q.choices[orig])}</span></div>`).join('')}</div>
         ${explainHtml(r.q, perm, r.a)}</div>`;
     }).join('') : '<div class="card empty">ไม่มีข้อในหมวดนี้</div>'}
     <div class="row"><button class="btn block" data-go="result">‹ กลับไปหน้าคะแนน</button></div>`;
+  fillLaw();
 }
 
 /* ---------- history ---------- */

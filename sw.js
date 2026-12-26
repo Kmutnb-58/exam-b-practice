@@ -1,5 +1,5 @@
-const C='exb-v35';
-const FILES=['./','index.html','styles.css','app.js','config.js','supabase.js','logo.jpg','icon-192.png','manifest.webmanifest','trial.json'];
+const C='exb-v36';
+const FILES=['./','index.html','styles.css','app.js','config.js','supabase.js','logo.jpg','icon-192.png','manifest.webmanifest','trial.json','law/adm.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)));self.skipWaiting();});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim();});
 // network first so new questions show up; cache as offline fallback
