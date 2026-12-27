@@ -716,21 +716,24 @@ const fmtYmd = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('th-TH', { t
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 let jobTab = 'open', jobFilter = 'all', jobQ = '', jobOrgSel = '';
 const JOB_PAGE = 10;         // จำนวนประกาศที่แสดงก่อนในแต่ละหมวด
-const jobShut = new Set();   // หมวดที่ผู้ใช้พับไว้
+const jobFold = new Map();   // หมวดที่ผู้ใช้กดเปิดหรือพับเอง
 let FOLLOWS = null;          // Set ของ id ประกาศที่สมาชิกติดตาม, null = ยังไม่ล็อกอินหรือโหลดไม่ได้
 const JOB_EXAM = { ocsc: 'ต้องผ่านภาค ก. ของ ก.พ.', either: 'ใช้ผล ก.พ. หรือภาค ก. ของหน่วยงานได้', own: 'ไม่ต้องใช้ผล ก.พ.' };
 const JOB_KIND = { civil: 'ข้าราชการ', gov: 'พนักงานราชการ', temp: 'ลูกจ้าง', enterprise: 'พนักงานรัฐวิสาหกิจ', uniform: 'ทหาร ตำรวจ', other: 'อื่น ๆ' };
-// หมวดในหน้ารวม: ข้าราชการแยกตามการใช้ผล ก.พ. ที่เหลือแยกตามประเภทการจ้าง
+// หมวดในหน้ารวมแยกตามประเภทการจ้างอย่างเดียว ข้าราชการมีหัวข้อย่อยตามการใช้ผล ก.พ.
+// ประกาศที่ kind เป็น other ดูชื่อประเภทใน kind_note
 const JOB_CATS = [
-  ['ocsc', 'ข้าราชการพลเรือนสามัญ ต้องใช้ผล ก.พ.', (j) => j.kind === 'civil' && j.exam_a === 'ocsc'],
-  ['either', 'ข้าราชการ ใช้ผล ก.พ. แทนภาค ก. ของหน่วยงานได้', (j) => j.kind === 'civil' && j.exam_a === 'either'],
-  ['own', 'ข้าราชการ หน่วยงานสอบเอง ไม่ต้องใช้ผล ก.พ.', (j) => j.kind === 'civil' && j.exam_a === 'own'],
+  ['exam', 'สอบภาค ก. ของ ก.พ.', (j) => /^การสอบภาค ก/.test(j.kind_note || '')],
+  ['civil', 'ข้าราชการ', (j) => j.kind === 'civil'],
   ['uniform', 'ทหาร ตำรวจ', (j) => j.kind === 'uniform'],
   ['enterprise', 'พนักงานรัฐวิสาหกิจ', (j) => j.kind === 'enterprise'],
   ['gov', 'พนักงานราชการ', (j) => j.kind === 'gov'],
-  ['temp', 'ลูกจ้าง', (j) => j.kind === 'temp'],
-  ['other', 'อื่น ๆ', () => true],
+  ['univ', 'พนักงานมหาวิทยาลัย', (j) => j.kind === 'other' && /มหาวิทยาลัย|^พนักงานสถาบัน/.test(j.kind_note || '')],
+  ['moph', 'พนักงานกระทรวงสาธารณสุข', (j) => j.kind === 'other' && /^พนักงานกระทรวงสาธารณสุข/.test(j.kind_note || '')],
+  ['temp', 'ลูกจ้างและจ้างเหมา', (j) => j.kind === 'temp'],
+  ['other', 'หน่วยงานอื่นของรัฐ', () => true],
 ];
+const JOB_EXAM_ORDER = Object.keys(JOB_EXAM);
 const jobCat = (j) => JOB_CATS.find((c) => c[2](j))[0];
 const JOB_GROUP = { 'วิศวกรรม': 'วุฒิวิศวกรรม', 'สายช่าง': 'สายช่าง ปวส.', 'ทุกสาขา': 'วิศวะสมัครได้ รับทุกสาขา' };
 const lines = (x) => (x || '').split('\n').map((y) => y.trim()).filter(Boolean);
@@ -746,7 +749,7 @@ const jobPos = (j) => lines(j.details).map((l) => { const [name, n, qual, pay, g
 const jobHas = (j, ...g) => jobPos(j).some((p) => g.includes(p.group));
 // ป.ตรี วิศวกรรมเครื่องกลสมัครได้: รับทางเครื่องกล รับวิศวกรรมศาสตร์ทุกทาง หรือรับทุกสาขา
 const isMech = (p) => p.group === 'ทุกสาขา' || (p.group === 'วิศวกรรม' && /เครื่องกล|วิศวกรรมศาสตร์/.test(p.qual) && !/ป\.โท/.test(p.qual));
-const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['mech', 'ป.ตรี วิศวะเครื่องกล', (j) => jobPos(j).some(isMech)], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own'], ['uniform', 'ตำรวจ ทหาร', (j) => j.kind === 'uniform' || /ตำรวจ|ทหาร|กองทัพ|กลาโหม/.test(j.agency + jobOrg(j))]];
+const JOB_FILTERS = [['all', 'ทั้งหมด', () => true], ['eng', 'สายวิศวกรรม', (j) => jobHas(j, ...Object.keys(JOB_GROUP))], ['mech', 'ป.ตรี วิศวะเครื่องกล', (j) => jobPos(j).some(isMech)], ['own', 'ไม่ต้องใช้ผล ก.พ.', (j) => j.exam_a === 'own']];
 // ไฟล์บนเว็บหน่วยงานรัฐเรียกว่าประกาศตัวจริง ไฟล์ที่เว็บอื่นเก็บไว้เรียกว่าสำเนา
 const isGovHost = (u) => { try { return /\.(go|mi|ac|or)\.th$/.test(new URL(u).hostname); } catch { return false; } };
 function jobState(j, t) {
@@ -822,15 +825,19 @@ async function jobsView(tab) {
   };
   const cards = (js) => js.map((j) => jobCard(j, t)).join('');
   const plain = () => jobFilter === 'all' && !jobQ && !jobOrgSel;
-  // หมวดข้าราชการแสดงแม้ยังไม่มีประกาศ เพื่อให้รู้ว่าค้นแล้วไม่พบ
-  const sections = (list) => list.length && JOB_CATS.map(([k, l]) => {
-    const js = list.filter((j) => jobCat(j) === k), rest = js.length - JOB_PAGE;
-    if (!js.length && !(plain() && jobTab === 'open' && ['ocsc', 'either', 'own'].includes(k))) return '';
-    return `<details class="job-cat" data-jc="${k}"${jobShut.has(k) ? '' : ' open'}><summary><h2>${l}</h2><span class="pill">${js.length}</span></summary>${cards(js.slice(0, JOB_PAGE)) || '<p class="muted small">ยังไม่มีประกาศที่เปิดรับในหมวดนี้</p>'}${rest > 0 ? `<button class="btn job-more" data-jm="${k}">แสดงอีก ${rest} ประกาศ</button>` : ''}</details>`;
+  const inCat = (k, list = current()) => {
+    const js = list.filter((j) => jobCat(j) === k);
+    return k === 'civil' ? js.sort((a, b) => JOB_EXAM_ORDER.indexOf(a.exam_a) - JOB_EXAM_ORDER.indexOf(b.exam_a)) : js;
+  };
+  const catCards = (k, js, from, to) => js.slice(from, to).map((j, i) => (k === 'civil' && js[from + i - 1]?.exam_a !== j.exam_a ? `<h3 class="job-sub">${JOB_EXAM[j.exam_a]}</h3>` : '') + jobCard(j, t)).join('');
+  // หน้าแรกเปิดเฉพาะหมวดแรกเพื่อให้เห็นรายชื่อหมวดครบ เมื่อค้นหาหรือกรองจึงเปิดทุกหมวด
+  const sections = (list) => JOB_CATS.map(([k, l]) => [k, l, inCat(k, list)]).filter((c) => c[2].length).map(([k, l, js], i) => {
+    const rest = js.length - JOB_PAGE, open = !plain() || (jobFold.get(k) ?? i === 0);
+    return `<details class="job-cat" data-jc="${k}"${open ? ' open' : ''}><summary><h2>${l}</h2><span class="pill">${js.length}</span></summary>${catCards(k, js, 0, JOB_PAGE)}${rest > 0 ? `<button class="btn job-more" data-jm="${k}">แสดงอีก ${rest} ประกาศ</button>` : ''}</details>`;
   }).join('');
   // ช่องค้นหาอยู่นอกส่วนที่วาดใหม่ พิมพ์ต่อได้โดยไม่หลุดจากช่อง
   $('#app').innerHTML = `<h1>งานราชการที่เปิดรับสมัคร</h1>
-    <p class="muted small">แยกหมวดตามการใช้ผล ก.พ. และประเภทการจ้าง ในแต่ละหมวดงานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
+    <p class="muted small">แยกหมวดตามประเภทการจ้าง กดชื่อหมวดเพื่อเปิดดู ในแต่ละหมวดงานที่รับวุฒิวิศวกรรมแสดงก่อน แล้วเรียงตามวันปิดรับ คุณสมบัติสรุปจากประกาศของหน่วยงาน อ่านประกาศฉบับเต็มก่อนสมัครทุกครั้ง</p>
     ${isAdmin() ? '<button class="btn pri" id="jobadd" style="margin-bottom:12px">เพิ่มประกาศ</button>' : ''}
     <div class="job-find"><label class="fld">ค้นหา<input id="jobq" type="search" enterkeyhint="search" placeholder="หน่วยงาน ตำแหน่ง วุฒิ หรือจังหวัด" value="${esc(jobQ)}"></label>
       <label class="fld">สังกัด<select id="joborg"><option value="">ทุกสังกัด</option>${orgs.map((o) => `<option ${o === jobOrgSel ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label></div>
@@ -844,14 +851,15 @@ async function jobsView(tab) {
       ${mine ? '' : `<div class="chips" style="margin-bottom:12px" role="group" aria-label="กรองประกาศ">${JOB_FILTERS.map(([k, l]) => `<button class="btn ${k === jobFilter ? 'pri' : ''}" data-jf="${k}" aria-pressed="${k === jobFilter}">${l} (${by(jobTab, k).length})</button>`).join('')}</div>`}
       ${error ? '<div class="card empty">โหลดประกาศไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง</div>' : mine ? cards(followed()) || '<div class="card empty">ยังไม่ได้ติดตามประกาศใด กดปุ่มติดตามที่ประกาศที่อยากสอบ แล้ววันปิดรับจะขึ้นในหน้าแรก</div>' : sections(current()) || `<div class="card empty">${plain() ? 'ยังไม่มีประกาศในกลุ่มนี้' : 'ไม่พบประกาศที่ตรงกับการค้นหา ลองลดคำหรือเลือกทุกสังกัด'}</div>`}`;
   };
-  box.addEventListener('toggle', (e) => { const k = e.target.dataset.jc; if (k) jobShut[e.target.open ? 'delete' : 'add'](k); }, true);   // toggle ไม่ bubble จึงรับแบบ capture
   box.onclick = async (e) => {
+    const cat = e.target.closest('.job-cat > summary')?.parentNode;
+    if (cat && plain()) jobFold.set(cat.dataset.jc, !cat.open);   // click มาก่อน details เปลี่ยนสถานะ
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
     if (d.jt) { jobTab = d.jt; draw(); }
     else if (d.jf) { jobFilter = d.jf; draw(); }
-    else if (d.jm) b.outerHTML = cards(current().filter((j) => jobCat(j) === d.jm).slice(JOB_PAGE));
+    else if (d.jm) b.outerHTML = catCards(d.jm, inCat(d.jm), JOB_PAGE);
     else if (d.job) jobModal(all.find((j) => j.id === +d.job));
     else if (d.fo) {
       // เปลี่ยนเฉพาะปุ่มและตัวเลข ไม่วาดหน้าใหม่ รายละเอียดที่เปิดอ่านอยู่จะไม่ถูกพับ
