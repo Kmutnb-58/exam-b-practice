@@ -572,6 +572,7 @@ a.topic{color:var(--ink);text-decoration:none}
 @media (max-width:600px){.job-find{grid-template-columns:1fr}}
 .job .job-org{margin:2px 0}
 .job-more{width:100%}
+.job-sub{margin:16px 0 8px;font-size:15px;color:var(--muted)}
 .job-cat{margin:20px 0}
 .job-cat>summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;margin-bottom:8px;border-bottom:2px solid var(--line);list-style:none}
 .job-cat>summary::-webkit-details-marker{display:none}
