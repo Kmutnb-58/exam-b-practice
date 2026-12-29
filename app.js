@@ -1019,16 +1019,19 @@ function readToc(sh, d) {
   if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet));
   bindPdf();
 }
+const MOCK_MIN = 120;
 function readSection(sh, d, i) {
   const s = d.sections[i];
   if (!s) return go('read/' + sh.sheet);
   S.read[sh.sheet + ':' + i] = Date.now(); save();
   const base = stripTitle(s.title);
   const match = [...(sh.topics ? sh.topics.keys() : [])].find((t) => t === base || base.startsWith(t) || t.startsWith(base));
+  const mock = match && isPlan(sh) ? sh.ids.filter((id) => Q[id].topic === match) : [];   // แผนรายวัน: ข้อสอบจำลองท้ายวัน
   const last = i === d.sections.length - 1;
   $('#app').innerHTML = `<div class="crumb"><a href="#readc/${sh.course}">อ่าน · ${esc(cinfo(sh.course).code || courseName(sh.course))}</a> › <a href="#read/${sh.sheet}">${short(sh)}</a></div>
     ${d.css ? `<style>${d.css}</style>` : ''}${/class="red"/.test(s.html) ? `<button class="btn block" id="hide" style="margin-bottom:10px">ซ่อนคำแดง (ท่องจำ แตะคำเพื่อดู)</button>` : ''}
     <article class="reader" id="art"><h2 class="sec">${s.num ? `<span class="tnum">${esc(s.num)}</span> ` : ''}${esc(s.title)}</h2>${s.html}</article>
+    ${mock.length ? `<button class="btn pri block" id="mock" style="margin-top:14px">สอบจำลองจับเวลา (${mock.length} ข้อ ${MOCK_MIN} นาที)</button>` : ''}
     ${match ? `<button class="btn acc block" id="prac" style="margin-top:14px">ฝึกข้อสอบเรื่องนี้ (${sh.topics.get(match)} ข้อ)</button>` : ''}
     <nav class="navbar"><div class="in">
       <button class="btn" ${i === 0 ? 'disabled' : `data-go="read/${sh.sheet}/${i - 1}"`}>‹ ก่อนหน้า</button>
@@ -1036,6 +1039,10 @@ function readSection(sh, d, i) {
       ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชุดนี้</button>` : `<button class="btn pri" data-go="readc/${sh.course}">จบ</button>`)
         : `<button class="btn pri" data-go="read/${sh.sheet}/${i + 1}">ถัดไป ›</button>`}
     </div></nav>`;
+  if ($('#mock')) $('#mock').onclick = () => {
+    if (S.session && !S.session.done && !confirm('มีข้อสอบที่ทำค้างอยู่ เริ่มชุดใหม่จะทิ้งชุดเดิม')) return;
+    startSession('exam', 'สอบจำลอง · ' + match, shuffle(mock), { instant: false, minutes: MOCK_MIN });
+  };
   if ($('#prac')) $('#prac').onclick = () => topicModal(String(sh.sheet), match);
   if ($('#prac2')) $('#prac2').onclick = () => topicModal(String(sh.sheet));
   if ($('#hide')) $('#hide').onclick = () => {
@@ -1135,7 +1142,9 @@ function examSetup(cf) {
   };
 }
 function stratified(n, c) {
-  const list = quizSheets(c);
+  // ข้อสอบจำลองรายวันอยู่ในแผนอ่าน ไม่นับเป็นชุดวิชา สัดส่วนของสอบรวมจึงคงเดิม
+  const all = quizSheets(c), units = all.filter((s) => !isPlan(s));
+  const list = units.length ? units : all;
   const total = list.reduce((a, s) => a + s.ids.length, 0);
   n = Math.min(n, total);
   const parts = list.map((s) => { const exact = (n * s.ids.length) / total; return { s, k: Math.floor(exact), r: exact % 1 }; });
