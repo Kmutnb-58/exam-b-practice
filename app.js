@@ -1020,6 +1020,42 @@ function readToc(sh, d) {
   bindPdf();
 }
 const MOCK_MIN = 120;
+/* ข้อสอบท้ายเรื่องในหน้าอ่าน: เปลี่ยนรายการตัวเลือกเป็นปุ่ม แตะแล้วรู้ผลและเห็นเฉลยทันที
+   ข้อที่อ่านคำตอบจากเฉลยไม่ได้จะคงรูปเดิมไว้ */
+function bindChoices(art, sh) {
+  const norm = (t) => t.replace(/^\s*\d+\.\s*/, '').replace(/\s+/g, '');
+  let ids = null;
+  const findId = (text) => {
+    if (!ids) { ids = new Map(); for (const q of DATA.questions) { const k = norm(q.question); if (!ids.has(k) || q.sheet === String(sh.sheet)) ids.set(k, q.id); } }
+    return ids.get(norm(text));
+  };
+  let n = 0;
+  art.querySelectorAll('div.qa').forEach((qa) => {
+    const ol = qa.querySelector('ol.opts'), ans = qa.querySelector('.okans'), det = ans && ans.closest('details');
+    const m = ans && ans.textContent.match(/^\s*(?:ตอบ|✓)?\s*([กขคงจ])\./);
+    if (!ol || !det || !m || KEYS.indexOf(m[1]) >= ol.children.length) return;
+    const right = KEYS.indexOf(m[1]), box = document.createElement('div');
+    box.className = 'choices';
+    box.innerHTML = [...ol.children].map((li, k) => `<button type="button" class="choice"><span class="k">${KEYS[k]}.</span><span>${li.innerHTML}</span></button>`).join('') + '<p class="qres" role="status"></p>';
+    ol.replaceWith(box);
+    const btns = [...box.querySelectorAll('.choice')];
+    btns.forEach((b, k) => (b.onclick = () => {
+      const ok = k === right;
+      btns.forEach((x) => (x.disabled = true));
+      btns[right].classList.add('right');
+      if (!ok) b.classList.add('wrong');
+      box.classList.add('done');
+      const res = box.querySelector('.qres');
+      res.textContent = ok ? 'ถูกต้อง' : `ยังไม่ถูก ข้อนี้ตอบ ${KEYS[right]}.`;
+      res.classList.add(ok ? 'ok' : 'bad');
+      det.open = true;
+      const id = findId(qa.querySelector('.qq').textContent);
+      if (id) { record(id, ok, 'read'); save(); }
+    }));
+    n++;
+  });
+  if (n) art.querySelectorAll('p.note').forEach((p) => { if (p.textContent.includes('แล้วกด “ดูเฉลย”')) p.textContent = p.textContent.replace('ลองตอบก่อน แล้วกด “ดูเฉลย”', 'แตะคำตอบที่เลือก เฉลยจะขึ้นทันที'); });
+}
 function readSection(sh, d, i) {
   const s = d.sections[i];
   if (!s) return go('read/' + sh.sheet);
@@ -1039,6 +1075,7 @@ function readSection(sh, d, i) {
       ${last ? (sh.ids.length ? `<button class="btn acc" id="prac2">ทำข้อสอบชุดนี้</button>` : `<button class="btn pri" data-go="readc/${sh.course}">จบ</button>`)
         : `<button class="btn pri" data-go="read/${sh.sheet}/${i + 1}">ถัดไป ›</button>`}
     </div></nav>`;
+  bindChoices($('#art'), sh);
   if ($('#mock')) $('#mock').onclick = () => {
     if (S.session && !S.session.done && !confirm('มีข้อสอบที่ทำค้างอยู่ เริ่มชุดใหม่จะทิ้งชุดเดิม')) return;
     startSession('exam', 'สอบจำลอง · ' + match, shuffle(mock), { instant: false, minutes: MOCK_MIN });

@@ -597,3 +597,11 @@ a.topic{color:var(--ink);text-decoration:none}
 .backrow[hidden]{display:none}
 .backrow a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 10px;border:1px solid var(--line2);border-radius:12px;background:var(--card);color:var(--ink);font-weight:600;text-decoration:none}
 @media (min-width:900px){body:not(.focus) .backrow{max-width:1180px;padding:16px 16px 0}}
+/* ปุ่มเลือกคำตอบในข้อสอบท้ายเรื่อง */
+.reader div.qa .choice{font-size:inherit;line-height:1.6;background:var(--card)}
+.reader div.qa .choice.right{background:var(--ok-bg)}
+.reader div.qa .choice.wrong{background:var(--bad-bg)}
+.reader div.qa .qres{margin:0;font-weight:700}
+.reader div.qa .qres:empty{display:none}
+.reader div.qa .qres.ok{color:var(--ok)}
+.reader div.qa .qres.bad{color:var(--bad)}
